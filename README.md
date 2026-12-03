@@ -71,7 +71,7 @@ tmux-powerline: copy [`integrations/tmux-powerline/prayer_glance.sh`](integratio
 `prayer-tray` shows the next prayer in your system tray and refreshes every minute. It uses the StatusNotifierItem protocol, so it works on KDE Plasma, XFCE and other desktops that support it. On GNOME you need the AppIndicator extension (Ubuntu ships it as `ubuntu-appindicators`).
 
 - **Countdown text:** it publishes `Asr in 01:23` as the title, the tooltip and the Ayatana label. Hosts built on AppIndicator can show the label next to the icon. Other hosts show it in the tooltip, and the menu lists today's times.
-- **Prayer time arrives:** for the minute after a prayer starts, the label (and `prayer-glance next`, so tmux too) reads `Time for Asr` before the countdown moves on to the next prayer. At sunrise it reads `Sunrise: Fajr time has ended`.
+- **Prayer time arrives:** for the minute after a prayer starts, the label (and `prayer-glance next`, so tmux too) reads `Time for Asr` before the countdown moves on to the next prayer. At sunrise it reads `Fajr time has ended`.
 - **Menu:** today's times with an icon per prayer and the next one marked with `◀`. The rows only display information, so they are greyed out and not clickable, except the next prayer, which keeps the normal colour (clicking it only closes the menu). There is no Quit item; stop the tray with `pkill prayer-tray`. The icons are theme icon names (weather icons), so a theme without them shows none.
 - **Tray icon:** the mosque emoji (🕌) as drawn by Noto Color Emoji, written to `~/.cache/prayer-glance/icons/` at startup.
 - **Notifications:** at each prayer time it runs `notify-send` (best effort, silently skipped if it is missing).

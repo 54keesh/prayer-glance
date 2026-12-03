@@ -97,7 +97,7 @@ impl Prayer {
     /// Text to show when this prayer's time arrives. Sunrise only announces that Fajr has ended.
     pub fn announcement(self) -> String {
         match self {
-            Prayer::Sunrise => "Sunrise: Fajr time has ended".to_string(),
+            Prayer::Sunrise => "Fajr time has ended".to_string(),
             other => format!("Time for {}", other.name()),
         }
     }
@@ -496,7 +496,7 @@ mod tests {
         assert_eq!(Prayer::Asr.announcement(), "Time for Asr");
         assert_eq!(
             Prayer::Sunrise.announcement(),
-            "Sunrise: Fajr time has ended"
+            "Fajr time has ended"
         );
     }
 
