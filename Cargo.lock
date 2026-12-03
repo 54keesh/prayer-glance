@@ -620,6 +620,7 @@ name = "prayer-tray"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "dirs",
  "ksni",
  "prayer-config",
  "prayer-core",

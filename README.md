@@ -72,8 +72,34 @@ tmux-powerline: copy [`integrations/tmux-powerline/prayer_glance.sh`](integratio
 - **Config:** the same `~/.config/prayer-glance/config.toml` as the command line.
 
 ```sh
-prayer-tray
+prayer-tray                    # run the tray app
+prayer-tray notify-test        # send a sample notification, to check your notification daemon
+prayer-tray autostart enable   # start at login (GNOME and other desktops that read ~/.config/autostart)
+prayer-tray autostart disable
+prayer-tray autostart status
 ```
+
+`autostart enable` writes `~/.config/autostart/prayer-glance.desktop` pointing at the full path of the `prayer-tray` you ran it with, so it works even when `~/.cargo/bin` is not on the login `PATH`. Run it again after moving or reinstalling the binary.
+
+### Hyprland and Waybar (not tested by me)
+
+Hyprland does not read `~/.config/autostart`. Start the tray from the Hyprland config instead:
+
+```
+exec-once = prayer-tray
+```
+
+For glanceable text in Waybar, a custom module is the safer option, because I do not know whether Waybar draws the tray label:
+
+```jsonc
+"custom/prayer": {
+  "exec": "prayer-glance next",
+  "interval": 30,
+  "tooltip": false
+}
+```
+
+Add `"custom/prayer"` to `modules-right`. If it shows nothing, use the full path to `prayer-glance` in `exec`.
 
 I have confirmed that it registers with the tray watcher and publishes the label, title and tooltip over D-Bus. I have not yet confirmed how each desktop draws the label.
 

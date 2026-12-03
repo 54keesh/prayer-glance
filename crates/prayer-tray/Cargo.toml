@@ -10,4 +10,5 @@ repository.workspace = true
 prayer-core = { path = "../prayer-core" }
 prayer-config = { path = "../prayer-config" }
 chrono.workspace = true
+dirs = "5"
 ksni = { version = "0.3.8", features = ["blocking", "ayatana"] }

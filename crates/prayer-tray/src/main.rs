@@ -2,6 +2,7 @@ use chrono::{DateTime, Local, Utc};
 use ksni::blocking::TrayMethods;
 use prayer_config::{load, Overrides, Settings};
 use prayer_core::{calculate, next_prayer, Prayer};
+use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::thread;
 use std::time::Duration;
@@ -127,14 +128,13 @@ fn snapshot(settings: &Settings, now: DateTime<Local>) -> Result<Snapshot, Strin
     Ok(Snapshot { label, rows, next })
 }
 
-fn notify(prayer: Prayer) {
+fn notify(prayer: Prayer) -> Result<(), String> {
     let body = if prayer == Prayer::Sunrise {
         "Sunrise: Fajr time has ended".to_string()
     } else {
         format!("Time for {}", prayer.name())
     };
-    // Best effort: a missing notify-send must not stop the tray.
-    let _ = Command::new("notify-send")
+    let status = Command::new("notify-send")
         .args([
             "--app-name",
             "prayer-glance",
@@ -143,14 +143,101 @@ fn notify(prayer: Prayer) {
             "Prayer time",
             &body,
         ])
-        .status();
+        .status()
+        .map_err(|e| format!("cannot run notify-send: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("notify-send exited with {status}"))
+    }
 }
+
+const AUTOSTART_FILE: &str = "prayer-glance.desktop";
+
+fn autostart_path() -> Result<PathBuf, String> {
+    dirs::config_dir()
+        .map(|dir| dir.join("autostart").join(AUTOSTART_FILE))
+        .ok_or_else(|| "cannot find the config directory".to_string())
+}
+
+fn desktop_entry(exe: &str) -> String {
+    // Exec values with spaces must be quoted, and quotes and backslashes escaped.
+    let exec = if exe.contains(' ') {
+        format!("\"{}\"", exe.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        exe.to_string()
+    };
+    format!(
+        "[Desktop Entry]\nType=Application\nName=Prayer Glance\nComment=Next prayer countdown in the system tray\nExec={exec}\nIcon=preferences-system-time\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+    )
+}
+
+fn autostart(action: Option<&str>) -> Result<(), String> {
+    let path = autostart_path()?;
+    match action {
+        Some("enable") => {
+            let exe =
+                std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
+            let exe = exe.to_str().ok_or("the program path is not valid UTF-8")?;
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+            }
+            std::fs::write(&path, desktop_entry(exe))
+                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            println!(
+                "autostart enabled: {} starts at login ({})",
+                exe,
+                path.display()
+            );
+            Ok(())
+        }
+        Some("disable") => {
+            match std::fs::remove_file(&path) {
+                Ok(()) => println!("autostart disabled (removed {})", path.display()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    println!("autostart was not enabled")
+                }
+                Err(e) => return Err(format!("cannot remove {}: {e}", path.display())),
+            }
+            Ok(())
+        }
+        Some("status") => {
+            println!("{}", if path.exists() { "enabled" } else { "disabled" });
+            Ok(())
+        }
+        _ => Err("usage: prayer-tray autostart enable|disable|status".into()),
+    }
+}
+
+const USAGE: &str = "usage: prayer-tray [autostart enable|disable|status | notify-test]\n\nWith no arguments, runs the tray app.";
 
 fn seconds_until_next_minute() -> u64 {
     60 - (Local::now().timestamp() as u64 % 60)
 }
 
 fn main() -> ExitCode {
+    let mut args = std::env::args().skip(1);
+    let result = match args.next().as_deref() {
+        None => return run_tray(),
+        Some("autostart") => autostart(args.next().as_deref()),
+        Some("notify-test") => notify(Prayer::Asr),
+        Some("-h" | "--help") => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        Some(other) => Err(format!("unknown argument \"{other}\"\n{USAGE}")),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("prayer-tray: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_tray() -> ExitCode {
     let settings = match load(None, &Overrides::default()) {
         Ok(s) => s,
         Err(message) => {
@@ -184,7 +271,8 @@ fn main() -> ExitCode {
         thread::sleep(Duration::from_secs(seconds_until_next_minute()));
         let now = Local::now();
         if now.with_timezone(&Utc) >= pending.1 {
-            notify(pending.0);
+            // Best effort: a missing notify-send must not stop the tray.
+            let _ = notify(pending.0);
         }
         match snapshot(&settings, now) {
             Ok(s) => {
@@ -196,5 +284,24 @@ fn main() -> ExitCode {
             }
             Err(message) => eprintln!("prayer-tray: {message}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::desktop_entry;
+
+    #[test]
+    fn desktop_entry_uses_the_absolute_path() {
+        let entry = desktop_entry("/home/me/.cargo/bin/prayer-tray");
+        assert!(entry.starts_with("[Desktop Entry]\n"));
+        assert!(entry.contains("\nExec=/home/me/.cargo/bin/prayer-tray\n"));
+        assert!(entry.contains("\nType=Application\n"));
+    }
+
+    #[test]
+    fn desktop_entry_quotes_paths_with_spaces() {
+        let entry = desktop_entry("/home/my user/bin/prayer-tray");
+        assert!(entry.contains("\nExec=\"/home/my user/bin/prayer-tray\"\n"));
     }
 }
