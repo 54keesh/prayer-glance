@@ -3,10 +3,10 @@ mod geocode;
 use adw::prelude::*;
 use gtk::glib;
 use prayer_config::{
-    default_config_path, read_file_config, write_file_config, AsrName, DisplayMode, FileConfig,
-    HighLatitudeName, MethodName, MAX_NOTIFY_BEFORE_MINUTES,
+    autostart, default_config_path, read_file_config, write_file_config, AsrName, DisplayMode,
+    FileConfig, HighLatitudeName, MethodName, MAX_NOTIFY_BEFORE_MINUTES,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -413,6 +413,56 @@ fn notifications_group(config: &FileConfig, save: &Save) -> adw::PreferencesGrou
     group
 }
 
+/// The tray program: next to this one when they were installed together, otherwise on the PATH.
+fn find_tray() -> Option<PathBuf> {
+    let sibling = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("prayer-tray")))
+        .filter(|path| path.exists());
+    sibling.or_else(|| {
+        let paths = std::env::var_os("PATH")?;
+        std::env::split_paths(&paths)
+            .map(|dir| dir.join("prayer-tray"))
+            .find(|path| path.is_file())
+    })
+}
+
+/// Turns starting the tray at login on or off. This is the same thing as
+/// `prayer-tray autostart enable|disable`, and it is not part of the config file.
+fn startup_group(overlay: &adw::ToastOverlay) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder().title("Startup").build();
+    let (row, switch) = switch_row(
+        "Start at login",
+        Some("Show the next prayer in the tray after you log in"),
+        autostart::is_enabled(),
+    );
+
+    // Putting the switch back after a failure fires the handler again, so skip that one.
+    let reverting = Rc::new(Cell::new(false));
+    let overlay = overlay.clone();
+    switch.connect_active_notify(move |switch| {
+        if reverting.get() {
+            return;
+        }
+        let active = switch.is_active();
+        let result = if active {
+            find_tray()
+                .ok_or_else(|| "Cannot find prayer-tray, is it installed?".to_string())
+                .and_then(|exe| autostart::enable(&exe))
+        } else {
+            autostart::disable().map(|_| ())
+        };
+        if let Err(message) = result {
+            overlay.add_toast(adw::Toast::new(&message));
+            reverting.set(true);
+            switch.set_active(!active);
+            reverting.set(false);
+        }
+    });
+    group.add(&row);
+    group
+}
+
 fn window_with(app: &adw::Application, child: &impl IsA<gtk::Widget>) {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.append(&adw::HeaderBar::new());
@@ -464,6 +514,7 @@ fn build_ui(app: &adw::Application, path: PathBuf) {
     page.add(&calculation_group(&config, &save));
     page.add(&display_group(&config, &save));
     page.add(&notifications_group(&config, &save));
+    page.add(&startup_group(&overlay));
     page.add(
         &adw::PreferencesGroup::builder()
             .description(

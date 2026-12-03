@@ -93,6 +93,8 @@ prayer-tray autostart status
 
 `autostart enable` writes `~/.config/autostart/prayer-glance.desktop` pointing at the full path of the `prayer-tray` you ran it with, so it works even when `~/.cargo/bin` is not on the login `PATH`. Run it again after moving or reinstalling the binary.
 
+The settings window has the same thing as a **Start at login** switch, which runs the same code: on writes that file, pointing at the `prayer-tray` next to `prayer-settings` (or the one on your `PATH`), and off removes it. It is not stored in the config file.
+
 ### Hyprland and Waybar (not tested by me)
 
 Hyprland does not read `~/.config/autostart`. Start the tray from the Hyprland config instead:

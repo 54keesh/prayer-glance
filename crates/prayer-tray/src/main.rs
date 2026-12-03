@@ -1,6 +1,8 @@
 use chrono::{DateTime, Datelike, Local, Utc};
 use ksni::blocking::TrayMethods;
-use prayer_config::{default_config_path, load, location_is_set, DisplayMode, Overrides, Settings};
+use prayer_config::{
+    autostart, default_config_path, load, location_is_set, DisplayMode, Overrides, Settings,
+};
 use prayer_core::{
     calculate, countdown_label, just_started, minutes_left, next_prayer, reminder_text, Prayer,
 };
@@ -231,58 +233,39 @@ fn notify(body: &str) -> Result<(), String> {
     }
 }
 
-const AUTOSTART_FILE: &str = "prayer-glance.desktop";
-
-fn autostart_path() -> Result<PathBuf, String> {
-    dirs::config_dir()
-        .map(|dir| dir.join("autostart").join(AUTOSTART_FILE))
-        .ok_or_else(|| "cannot find the config directory".to_string())
-}
-
-fn desktop_entry(exe: &str) -> String {
-    // Exec values with spaces must be quoted, and quotes and backslashes escaped.
-    let exec = if exe.contains(' ') {
-        format!("\"{}\"", exe.replace('\\', "\\\\").replace('"', "\\\""))
-    } else {
-        exe.to_string()
-    };
-    format!(
-        "[Desktop Entry]\nType=Application\nName=Prayer Glance\nComment=Next prayer countdown in the system tray\nExec={exec}\nIcon=preferences-system-time\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
-    )
-}
-
 fn autostart(action: Option<&str>) -> Result<(), String> {
-    let path = autostart_path()?;
     match action {
         Some("enable") => {
             let exe =
                 std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
-            let exe = exe.to_str().ok_or("the program path is not valid UTF-8")?;
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
-            }
-            std::fs::write(&path, desktop_entry(exe))
-                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            autostart::enable(&exe)?;
             println!(
                 "autostart enabled: {} starts at login ({})",
-                exe,
-                path.display()
+                exe.display(),
+                autostart::path()?.display()
             );
             Ok(())
         }
         Some("disable") => {
-            match std::fs::remove_file(&path) {
-                Ok(()) => println!("autostart disabled (removed {})", path.display()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    println!("autostart was not enabled")
-                }
-                Err(e) => return Err(format!("cannot remove {}: {e}", path.display())),
+            if autostart::disable()? {
+                println!(
+                    "autostart disabled (removed {})",
+                    autostart::path()?.display()
+                );
+            } else {
+                println!("autostart was not enabled");
             }
             Ok(())
         }
         Some("status") => {
-            println!("{}", if path.exists() { "enabled" } else { "disabled" });
+            println!(
+                "{}",
+                if autostart::is_enabled() {
+                    "enabled"
+                } else {
+                    "disabled"
+                }
+            );
             Ok(())
         }
         _ => Err("usage: prayer-tray autostart enable|disable|status".into()),
@@ -471,24 +454,5 @@ fn run_tray() -> ExitCode {
             }
             Err(message) => eprintln!("prayer-tray: {message}"),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::desktop_entry;
-
-    #[test]
-    fn desktop_entry_uses_the_absolute_path() {
-        let entry = desktop_entry("/home/me/.cargo/bin/prayer-tray");
-        assert!(entry.starts_with("[Desktop Entry]\n"));
-        assert!(entry.contains("\nExec=/home/me/.cargo/bin/prayer-tray\n"));
-        assert!(entry.contains("\nType=Application\n"));
-    }
-
-    #[test]
-    fn desktop_entry_quotes_paths_with_spaces() {
-        let entry = desktop_entry("/home/my user/bin/prayer-tray");
-        assert!(entry.contains("\nExec=\"/home/my user/bin/prayer-tray\"\n"));
     }
 }

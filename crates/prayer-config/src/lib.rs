@@ -1,5 +1,7 @@
 //! Configuration shared by the command line and the tray app.
 
+pub mod autostart;
+
 use clap::ValueEnum;
 use prayer_core::{Asr, HighLatitude, Method, Params};
 use serde::{Deserialize, Serialize};
