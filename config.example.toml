@@ -1,0 +1,21 @@
+# Copy to ~/.config/prayer-glance/config.toml
+
+# Required: your location in decimal degrees.
+latitude = 31.5204
+longitude = 74.3587
+
+# mwl, egypt, france, isna, karachi, turkey, makkah, malaysia, russia, custom
+method = "karachi"
+
+# standard (Shafi, Maliki, Hanbali) or hanafi
+asr = "hanafi"
+
+# Only matters far from the equator: night-middle, night-seventh or angle
+high_latitude = "night-middle"
+
+# Show Duha (15 minutes after sunrise) in the list and countdown
+include_duha = false
+
+# Only used when method = "custom"
+# fajr_angle = 18.0
+# isha_angle = 17.0

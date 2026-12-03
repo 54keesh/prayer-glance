@@ -1,0 +1,15 @@
+[package]
+name = "prayer-glance"
+description = "Print the next prayer and a countdown, for tmux and status bars"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+prayer-core = { path = "../prayer-core" }
+chrono.workspace = true
+clap = { version = "~4.5", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+dirs = "5"

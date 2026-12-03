@@ -1,0 +1,74 @@
+# prayer-glance
+
+The next prayer and a countdown, always in front of you: in your tmux status bar and in your system tray. One Rust core, computed offline from your latitude and longitude, no account and no network calls.
+
+```
+$ prayer-glance next
+Asr in 01:23
+$ prayer-glance today
+  Fajr     05:19
+  Sunrise  06:45
+  Dhuhr    11:52
+> Asr      15:22
+  Maghrib  17:00
+  Isha     18:25
+```
+
+Sunrise is listed because it is when Fajr ends.
+
+## Status
+
+| Part | State |
+| :--- | :--- |
+| `prayer-core`: calculation library | Working, tested against reference times |
+| `prayer-glance`: command line | Working |
+| tmux and tmux-powerline | Working (see below) |
+| System tray app | In progress |
+
+## Build and install
+
+Needs Rust 1.83 or newer.
+
+```sh
+cargo install --path crates/prayer-glance
+mkdir -p ~/.config/prayer-glance
+cp config.example.toml ~/.config/prayer-glance/config.toml   # then edit your location
+```
+
+Without a config file you can pass the options directly:
+
+```sh
+prayer-glance --latitude 31.5204 --longitude 74.3587 --method karachi --asr hanafi next
+```
+
+## Configuration
+
+See [`config.example.toml`](config.example.toml). The calculation method sets the Fajr and Isha angles (`mwl`, `egypt`, `france`, `isna`, `karachi`, `turkey`, `makkah`, `malaysia`, `russia`, or `custom` with your own angles). Asr is `standard` or `hanafi`.
+
+## tmux
+
+Plain tmux:
+
+```tmux
+set -g status-interval 30
+set -g status-right '#(prayer-glance next) | %H:%M'
+```
+
+tmux-powerline: copy [`integrations/tmux-powerline/prayer_glance.sh`](integrations/tmux-powerline/prayer_glance.sh) into its `segments/` folder and add `prayer_glance` to a theme. I have only run the segment on its own, not inside tmux-powerline.
+
+## How it is calculated
+
+The sun's position for the date gives solar noon. Fajr and Isha are the moments the sun is a given angle below the horizon, sunrise and Maghrib are at the horizon, and Asr is when an object's shadow reaches its height (or twice its height for Hanafi). The formulas follow the algorithm documented at [praytimes.org](https://praytimes.org) (MIT licensed, by Hamid Zarrabi-Zadeh).
+
+Times are approximate. Your local masjid may use different angles or add a few minutes, so check against it.
+
+## Development
+
+```sh
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

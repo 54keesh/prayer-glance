@@ -1,0 +1,10 @@
+[package]
+name = "prayer-core"
+description = "Offline prayer time calculation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chrono.workspace = true

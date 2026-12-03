@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["crates/prayer-core", "crates/prayer-glance"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/54keesh/prayer-glance"
+
+[workspace.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
