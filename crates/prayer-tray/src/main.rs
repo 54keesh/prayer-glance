@@ -23,9 +23,21 @@ fn icon_for(prayer: Prayer) -> &'static str {
     }
 }
 
+const KAABA_ICON: &[u8] = include_bytes!("../assets/prayer-glance.png");
+const ICON_NAME: &str = "prayer-glance";
+
+/// Writes the tray icon to the cache folder, which the tray host adds to its icon search path.
+fn install_icon() -> Option<PathBuf> {
+    let dir = dirs::cache_dir()?.join("prayer-glance/icons");
+    std::fs::create_dir_all(&dir).ok()?;
+    std::fs::write(dir.join(format!("{ICON_NAME}.png")), KAABA_ICON).ok()?;
+    Some(dir)
+}
+
 struct PrayerTray {
     label: String,
     rows: Vec<Row>,
+    icon_dir: Option<PathBuf>,
 }
 
 impl PrayerTray {
@@ -55,7 +67,17 @@ impl ksni::Tray for PrayerTray {
     }
 
     fn icon_name(&self) -> String {
-        "preferences-system-time".into()
+        match self.icon_dir {
+            Some(_) => ICON_NAME.into(),
+            None => "preferences-system-time".into(),
+        }
+    }
+
+    fn icon_theme_path(&self) -> String {
+        self.icon_dir
+            .as_ref()
+            .map(|dir| dir.to_string_lossy().into_owned())
+            .unwrap_or_default()
     }
 
     fn x_ayatana_label(&self) -> String {
@@ -76,12 +98,13 @@ impl ksni::Tray for PrayerTray {
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         use ksni::menu::StandardItem;
-        let mut items: Vec<ksni::MenuItem<Self>> = self
+        let items: Vec<ksni::MenuItem<Self>> = self
             .rows
             .iter()
             .map(|r| {
                 // Times first so they line up in a proportional font; the marker goes last so it
                 // does not shift the columns.
+                // Rows only display information, so they are disabled and not clickable.
                 StandardItem {
                     label: format!(
                         "{}   {}{}",
@@ -90,21 +113,12 @@ impl ksni::Tray for PrayerTray {
                         if r.is_next { "   ◀" } else { "" }
                     ),
                     icon_name: icon_for(r.prayer).into(),
+                    enabled: false,
                     ..Default::default()
                 }
                 .into()
             })
             .collect();
-        items.push(ksni::MenuItem::Separator);
-        items.push(
-            StandardItem {
-                label: "Quit".into(),
-                icon_name: "application-exit".into(),
-                activate: Box::new(|_| std::process::exit(0)),
-                ..Default::default()
-            }
-            .into(),
-        );
         items
     }
 }
@@ -151,12 +165,17 @@ fn snapshot(settings: &Settings, now: DateTime<Local>) -> Result<Snapshot, Strin
 
 fn notify(prayer: Prayer) -> Result<(), String> {
     let body = prayer.announcement();
+    let icon = dirs::cache_dir()
+        .map(|dir| dir.join(format!("prayer-glance/icons/{ICON_NAME}.png")))
+        .filter(|path| path.exists())
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "preferences-system-time".into());
     let status = Command::new("notify-send")
         .args([
             "--app-name",
             "prayer-glance",
             "--icon",
-            "preferences-system-time",
+            &icon,
             "Prayer time",
             &body,
         ])
@@ -274,6 +293,7 @@ fn run_tray() -> ExitCode {
     let handle = match (PrayerTray {
         label: first.label,
         rows: first.rows,
+        icon_dir: install_icon(),
     })
     .spawn()
     {
