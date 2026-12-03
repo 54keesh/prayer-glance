@@ -2,6 +2,7 @@ use chrono::{DateTime, Local, Utc};
 use ksni::blocking::TrayMethods;
 use prayer_config::{load, Overrides, Settings};
 use prayer_core::{calculate, just_started, next_prayer, Prayer};
+use std::fs::{File, TryLockError};
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::thread;
@@ -279,7 +280,33 @@ fn main() -> ExitCode {
     }
 }
 
+/// Takes an exclusive lock held for the life of the process. `Ok(None)` means another instance
+/// holds it; the kernel releases the lock on exit, so a crash leaves nothing stale.
+fn single_instance_lock() -> std::io::Result<Option<File>> {
+    let dir = dirs::runtime_dir()
+        .or_else(dirs::cache_dir)
+        .unwrap_or_else(std::env::temp_dir);
+    std::fs::create_dir_all(&dir)?;
+    let file = File::create(dir.join("prayer-glance.lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
 fn run_tray() -> ExitCode {
+    let _lock = match single_instance_lock() {
+        Ok(Some(lock)) => lock,
+        Ok(None) => {
+            eprintln!("prayer-tray: already running");
+            return ExitCode::FAILURE;
+        }
+        Err(e) => {
+            eprintln!("prayer-tray: cannot create the lock file: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let settings = match load(None, &Overrides::default()) {
         Ok(s) => s,
         Err(message) => {
