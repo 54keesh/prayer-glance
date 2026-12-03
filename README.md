@@ -55,13 +55,16 @@ set -g status-interval 30
 set -g status-right '#(prayer-glance next) | %H:%M'
 ```
 
-tmux-powerline: copy [`integrations/tmux-powerline/prayer_glance.sh`](integrations/tmux-powerline/prayer_glance.sh) into its `segments/` folder and add a line to the right-hand segments in your theme (format `name background foreground`):
+tmux-powerline: copy [`integrations/tmux-powerline/prayer_glance.sh`](integrations/tmux-powerline/prayer_glance.sh) to your segments folder and add a line to the right-hand segments in your theme (format `name background foreground`):
 
 ```sh
-"prayer_glance 22 255" \
+"prayer_glance 22 255"
 ```
 
-`prayer-glance` must be on the `PATH` that tmux runs with. The segment prints `Asr in 01:23` and refreshes at your `status-interval`. Tested with tmux-powerline's default theme on tmux 3.8.
+- **v4 and newer (installed with tpm):** the segments folder is `~/.config/tmux-powerline/segments/`, and your theme lives in `~/.config/tmux-powerline/themes/`. Lines in the theme array have no trailing backslash.
+- **v1.x (a git clone, for example in `~/.powerline`):** copy it into the clone's `segments/` folder, and give the theme line a trailing `\`.
+
+`prayer-glance` must be on the `PATH` that tmux runs with, and its config is read from `~/.config/prayer-glance/config.toml`. The segment prints `Asr in 01:23` and refreshes at your `status-interval`. Tested on tmux 3.8 with tmux-powerline v1.4.0 and v4.0.0.
 
 ## Tray app
 
