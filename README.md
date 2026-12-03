@@ -74,7 +74,7 @@ tmux-powerline: copy [`integrations/tmux-powerline/prayer_glance.sh`](integratio
 - **Prayer time arrives:** for the minute after a prayer starts, the label (and `prayer-glance next`, so tmux too) reads `Time for Asr` before the countdown moves on to the next prayer. At sunrise it reads `Fajr time has ended`.
 - **Menu:** today's times with an icon per prayer and the next one marked with `◀`. The rows only display information, so they are greyed out and not clickable, except the next prayer, which keeps the normal colour (clicking it only closes the menu). There is no Quit item; stop the tray with `pkill prayer-tray`. The icons are theme icon names (weather icons), so a theme without them shows none.
 - **Tray icon:** the mosque emoji (🕌) as drawn by Noto Color Emoji, written to `~/.cache/prayer-glance/icons/` at startup.
-- **Notifications:** at each prayer time it runs `notify-send` (best effort, silently skipped if it is missing).
+- **Notifications:** at each prayer time it runs `notify-send` (best effort, silently skipped if it is missing). Set `notify = false` in the config to turn them off. Set `notify_before_minutes` (0 to 20, default 0 which is off) to also get a reminder such as `Isha in 20 minutes` that long before every prayer, including Sunrise and Duha. The label shows the same text for that minute. Restart the tray after editing the config.
 - **Config:** the same `~/.config/prayer-glance/config.toml` as the command line.
 
 ```sh

@@ -35,7 +35,10 @@ pub enum HighLatitudeName {
     Angle,
 }
 
-#[derive(Deserialize, Default)]
+/// The most minutes ahead of a prayer a reminder can be set for.
+pub const MAX_NOTIFY_BEFORE_MINUTES: u32 = 20;
+
+#[derive(Deserialize)]
 #[serde(default, rename_all = "snake_case", deny_unknown_fields)]
 struct FileConfig {
     latitude: Option<f64>,
@@ -46,6 +49,25 @@ struct FileConfig {
     include_duha: bool,
     fajr_angle: Option<f64>,
     isha_angle: Option<f64>,
+    notify: bool,
+    notify_before_minutes: u32,
+}
+
+impl Default for FileConfig {
+    fn default() -> Self {
+        Self {
+            latitude: None,
+            longitude: None,
+            method: None,
+            asr: None,
+            high_latitude: None,
+            include_duha: false,
+            fajr_angle: None,
+            isha_angle: None,
+            notify: true,
+            notify_before_minutes: 0,
+        }
+    }
 }
 
 /// Values that take precedence over the config file, for example command line flags.
@@ -62,6 +84,10 @@ pub struct Overrides {
 pub struct Settings {
     pub params: Params,
     pub include_duha: bool,
+    /// Send desktop notifications, both at prayer time and for the reminder.
+    pub notify: bool,
+    /// Minutes ahead of each prayer to send a reminder; 0 means no reminder.
+    pub notify_before_minutes: u32,
 }
 
 pub fn default_config_path() -> Option<PathBuf> {
@@ -90,6 +116,12 @@ pub fn load(config: Option<PathBuf>, overrides: &Overrides) -> Result<Settings, 
     };
     if !(-90.0..=90.0).contains(&latitude) || !(-180.0..=180.0).contains(&longitude) {
         return Err("latitude must be within -90..90 and longitude within -180..180".into());
+    }
+
+    if file.notify_before_minutes > MAX_NOTIFY_BEFORE_MINUTES {
+        return Err(format!(
+            "notify_before_minutes must be 0 to {MAX_NOTIFY_BEFORE_MINUTES}"
+        ));
     }
 
     let method = match overrides.method.or(file.method).unwrap_or(MethodName::Mwl) {
@@ -134,5 +166,7 @@ pub fn load(config: Option<PathBuf>, overrides: &Overrides) -> Result<Settings, 
             high_latitude,
         },
         include_duha: overrides.duha || file.include_duha,
+        notify: file.notify,
+        notify_before_minutes: file.notify_before_minutes,
     })
 }

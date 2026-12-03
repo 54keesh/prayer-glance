@@ -19,3 +19,9 @@ include_duha = false
 # Only used when method = "custom"
 # fajr_angle = 18.0
 # isha_angle = 17.0
+
+# Desktop notifications from the tray: at each prayer time, and the reminder below
+notify = true
+
+# Minutes before each prayer to send a reminder such as "Isha in 20 minutes" (0 to 20; 0 is off)
+notify_before_minutes = 0

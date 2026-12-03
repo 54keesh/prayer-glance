@@ -364,15 +364,26 @@ pub fn next_prayer<Tz: TimeZone>(
     Ok((Prayer::Fajr, tomorrow.fajr))
 }
 
-/// Countdown text such as "Isha in 00:20". Partial minutes round up, so 19m01s reads 00:20.
+/// Whole minutes left, rounding partial minutes up, so 19m01s is 20.
+pub fn minutes_left(seconds_left: i64) -> i64 {
+    (seconds_left.max(0) + 59) / 60
+}
+
+/// Countdown text such as "Isha in 00:20".
 pub fn countdown_label(prayer: Prayer, seconds_left: i64) -> String {
-    let minutes = (seconds_left.max(0) + 59) / 60;
+    let minutes = minutes_left(seconds_left);
     format!(
         "{} in {:02}:{:02}",
         prayer.name(),
         minutes / 60,
         minutes % 60
     )
+}
+
+/// Reminder text such as "Isha in 20 minutes", sent ahead of the prayer.
+pub fn reminder_text(prayer: Prayer, minutes: i64) -> String {
+    let unit = if minutes == 1 { "minute" } else { "minutes" };
+    format!("{} in {minutes} {unit}", prayer.name())
 }
 
 /// The prayer whose time arrived within the last minute, if any.
@@ -492,12 +503,16 @@ mod tests {
     }
 
     #[test]
+    fn reminder_text_pluralises() {
+        assert_eq!(reminder_text(Prayer::Isha, 20), "Isha in 20 minutes");
+        assert_eq!(reminder_text(Prayer::Asr, 1), "Asr in 1 minute");
+        assert_eq!(reminder_text(Prayer::Sunrise, 15), "Sunrise in 15 minutes");
+    }
+
+    #[test]
     fn announcement_text() {
         assert_eq!(Prayer::Asr.announcement(), "Time for Asr");
-        assert_eq!(
-            Prayer::Sunrise.announcement(),
-            "Fajr time has ended"
-        );
+        assert_eq!(Prayer::Sunrise.announcement(), "Fajr time has ended");
     }
 
     #[test]

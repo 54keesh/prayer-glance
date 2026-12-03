@@ -1,7 +1,9 @@
 use chrono::{DateTime, Local, Utc};
 use ksni::blocking::TrayMethods;
 use prayer_config::{load, Overrides, Settings};
-use prayer_core::{calculate, countdown_label, just_started, next_prayer, Prayer};
+use prayer_core::{
+    calculate, countdown_label, just_started, minutes_left, next_prayer, reminder_text, Prayer,
+};
 use std::fs::{File, TryLockError};
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
@@ -134,6 +136,8 @@ struct Snapshot {
     label: String,
     rows: Vec<Row>,
     next: (Prayer, DateTime<Utc>),
+    /// Set during the minute the reminder is due, with the text to send.
+    reminder: Option<String>,
 }
 
 fn snapshot(settings: &Settings, now: DateTime<Local>) -> Result<Snapshot, String> {
@@ -142,11 +146,24 @@ fn snapshot(settings: &Settings, now: DateTime<Local>) -> Result<Snapshot, Strin
     let today = calculate(now.date_naive(), &settings.params).map_err(|e| e.to_string())?;
 
     // For the minute after a prayer starts, say so before the countdown moves on.
-    let label = match just_started(now, &settings.params, settings.include_duha)
-        .map_err(|e| e.to_string())?
-    {
-        Some(started) => started.announcement(),
-        None => countdown_label(next.0, (next.1 - now.with_timezone(&Utc)).num_seconds()),
+    let started =
+        just_started(now, &settings.params, settings.include_duha).map_err(|e| e.to_string())?;
+    let seconds = (next.1 - now.with_timezone(&Utc)).num_seconds();
+    let reminder = match started {
+        None if settings.notify_before_minutes > 0
+            && minutes_left(seconds) == i64::from(settings.notify_before_minutes) =>
+        {
+            Some(reminder_text(
+                next.0,
+                i64::from(settings.notify_before_minutes),
+            ))
+        }
+        _ => None,
+    };
+    let label = match (&started, &reminder) {
+        (Some(prayer), _) => prayer.announcement(),
+        (None, Some(text)) => text.clone(),
+        (None, None) => countdown_label(next.0, seconds),
     };
 
     let rows = today
@@ -158,11 +175,15 @@ fn snapshot(settings: &Settings, now: DateTime<Local>) -> Result<Snapshot, Strin
             is_next: prayer == next.0,
         })
         .collect();
-    Ok(Snapshot { label, rows, next })
+    Ok(Snapshot {
+        label,
+        rows,
+        next,
+        reminder,
+    })
 }
 
-fn notify(prayer: Prayer) -> Result<(), String> {
-    let body = prayer.announcement();
+fn notify(body: &str) -> Result<(), String> {
     let icon = icon_dir()
         .map(|dir| dir.join(format!("{ICON_NAME}.png")))
         .filter(|path| path.exists())
@@ -175,7 +196,7 @@ fn notify(prayer: Prayer) -> Result<(), String> {
             "--icon",
             &icon,
             "Prayer time",
-            &body,
+            body,
         ])
         .status()
         .map_err(|e| format!("cannot run notify-send: {e}"))?;
@@ -255,7 +276,7 @@ fn main() -> ExitCode {
     let result = match args.next().as_deref() {
         None => return run_tray(),
         Some("autostart") => autostart(args.next().as_deref()),
-        Some("notify-test") => notify(Prayer::Asr),
+        Some("notify-test") => notify(&Prayer::Asr.announcement()),
         Some("-h" | "--help") => {
             println!("{USAGE}");
             Ok(())
@@ -328,15 +349,23 @@ fn run_tray() -> ExitCode {
         }
     };
 
+    // The prayer time a reminder was last sent for, so it goes out once even after a suspend.
+    let mut reminded: Option<DateTime<Utc>> = None;
     loop {
         thread::sleep(Duration::from_secs(seconds_until_next_minute()));
         let now = Local::now();
-        if now.with_timezone(&Utc) >= pending.1 {
-            // Best effort: a missing notify-send must not stop the tray.
-            let _ = notify(pending.0);
+        // Best effort: a missing notify-send must not stop the tray.
+        if settings.notify && now.with_timezone(&Utc) >= pending.1 {
+            let _ = notify(&pending.0.announcement());
         }
         match snapshot(&settings, now) {
             Ok(s) => {
+                if let Some(text) = &s.reminder {
+                    if settings.notify && reminded != Some(s.next.1) {
+                        let _ = notify(text);
+                    }
+                    reminded = Some(s.next.1);
+                }
                 pending = s.next;
                 handle.update(|tray| {
                     tray.label = s.label;
