@@ -23,14 +23,19 @@ fn icon_for(prayer: Prayer) -> &'static str {
     }
 }
 
-const KAABA_ICON: &[u8] = include_bytes!("../assets/prayer-glance.png");
-const ICON_NAME: &str = "prayer-glance";
+// The mosque emoji from Noto Color Emoji, trimmed to fill its frame.
+const ICON_NAME: &str = "prayer-glance-mosque";
+const ICON_PNG: &[u8] = include_bytes!("../assets/mosque.png");
+
+fn icon_dir() -> Option<PathBuf> {
+    Some(dirs::cache_dir()?.join("prayer-glance/icons"))
+}
 
 /// Writes the tray icon to the cache folder, which the tray host adds to its icon search path.
 fn install_icon() -> Option<PathBuf> {
-    let dir = dirs::cache_dir()?.join("prayer-glance/icons");
+    let dir = icon_dir()?;
     std::fs::create_dir_all(&dir).ok()?;
-    std::fs::write(dir.join(format!("{ICON_NAME}.png")), KAABA_ICON).ok()?;
+    std::fs::write(dir.join(format!("{ICON_NAME}.png")), ICON_PNG).ok()?;
     Some(dir)
 }
 
@@ -104,7 +109,8 @@ impl ksni::Tray for PrayerTray {
             .map(|r| {
                 // Times first so they line up in a proportional font; the marker goes last so it
                 // does not shift the columns.
-                // Rows only display information, so they are disabled and not clickable.
+                // Rows only display information, so they are disabled and not clickable. The next
+                // prayer stays enabled so it is drawn in the normal colour instead of grey.
                 StandardItem {
                     label: format!(
                         "{}   {}{}",
@@ -113,7 +119,7 @@ impl ksni::Tray for PrayerTray {
                         if r.is_next { "   ◀" } else { "" }
                     ),
                     icon_name: icon_for(r.prayer).into(),
-                    enabled: false,
+                    enabled: r.is_next,
                     ..Default::default()
                 }
                 .into()
@@ -165,8 +171,8 @@ fn snapshot(settings: &Settings, now: DateTime<Local>) -> Result<Snapshot, Strin
 
 fn notify(prayer: Prayer) -> Result<(), String> {
     let body = prayer.announcement();
-    let icon = dirs::cache_dir()
-        .map(|dir| dir.join(format!("prayer-glance/icons/{ICON_NAME}.png")))
+    let icon = icon_dir()
+        .map(|dir| dir.join(format!("{ICON_NAME}.png")))
         .filter(|path| path.exists())
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|| "preferences-system-time".into());
