@@ -55,7 +55,13 @@ set -g status-interval 30
 set -g status-right '#(prayer-glance next) | %H:%M'
 ```
 
-tmux-powerline: copy [`integrations/tmux-powerline/prayer_glance.sh`](integrations/tmux-powerline/prayer_glance.sh) into its `segments/` folder and add `prayer_glance` to a theme. I have only run the segment on its own, not inside tmux-powerline.
+tmux-powerline: copy [`integrations/tmux-powerline/prayer_glance.sh`](integrations/tmux-powerline/prayer_glance.sh) into its `segments/` folder and add a line to the right-hand segments in your theme (format `name background foreground`):
+
+```sh
+"prayer_glance 22 255" \
+```
+
+`prayer-glance` must be on the `PATH` that tmux runs with. The segment prints `Asr in 01:23` and refreshes at your `status-interval`. Tested with tmux-powerline's default theme on tmux 3.8.
 
 ## Tray app
 
