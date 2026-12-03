@@ -1,16 +1,26 @@
 use chrono::{DateTime, Local, Utc};
 use ksni::blocking::TrayMethods;
 use prayer_config::{load, Overrides, Settings};
-use prayer_core::{calculate, next_prayer, Prayer};
+use prayer_core::{calculate, just_started, next_prayer, Prayer};
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::thread;
 use std::time::Duration;
 
 struct Row {
-    name: &'static str,
+    prayer: Prayer,
     time: String,
     is_next: bool,
+}
+
+/// Icon theme names, so no image files are bundled. A theme without them shows no icon.
+fn icon_for(prayer: Prayer) -> &'static str {
+    match prayer {
+        Prayer::Fajr | Prayer::Isha => "weather-clear-night",
+        Prayer::Sunrise | Prayer::Duha | Prayer::Dhuhr => "weather-clear",
+        Prayer::Asr => "weather-few-clouds",
+        Prayer::Maghrib => "weather-few-clouds-night",
+    }
 }
 
 struct PrayerTray {
@@ -26,7 +36,7 @@ impl PrayerTray {
                 format!(
                     "{}{:<8} {}",
                     if r.is_next { "> " } else { "  " },
-                    r.name,
+                    r.prayer.name(),
                     r.time
                 )
             })
@@ -70,13 +80,16 @@ impl ksni::Tray for PrayerTray {
             .rows
             .iter()
             .map(|r| {
+                // Times first so they line up in a proportional font; the marker goes last so it
+                // does not shift the columns.
                 StandardItem {
                     label: format!(
-                        "{}{:<8} {}",
-                        if r.is_next { "▶ " } else { "    " },
-                        r.name,
-                        r.time
+                        "{}   {}{}",
+                        r.time,
+                        r.prayer.name(),
+                        if r.is_next { "   ◀" } else { "" }
                     ),
+                    icon_name: icon_for(r.prayer).into(),
                     ..Default::default()
                 }
                 .into()
@@ -107,20 +120,28 @@ fn snapshot(settings: &Settings, now: DateTime<Local>) -> Result<Snapshot, Strin
         next_prayer(now, &settings.params, settings.include_duha).map_err(|e| e.to_string())?;
     let today = calculate(now.date_naive(), &settings.params).map_err(|e| e.to_string())?;
 
-    let seconds = (next.1 - now.with_timezone(&Utc)).num_seconds().max(0);
-    let minutes = (seconds + 59) / 60;
-    let label = format!(
-        "{} in {:02}:{:02}",
-        next.0.name(),
-        minutes / 60,
-        minutes % 60
-    );
+    // For the minute after a prayer starts, say so before the countdown moves on.
+    let label = match just_started(now, &settings.params, settings.include_duha)
+        .map_err(|e| e.to_string())?
+    {
+        Some(started) => started.announcement(),
+        None => {
+            let seconds = (next.1 - now.with_timezone(&Utc)).num_seconds().max(0);
+            let minutes = (seconds + 59) / 60;
+            format!(
+                "{} in {:02}:{:02}",
+                next.0.name(),
+                minutes / 60,
+                minutes % 60
+            )
+        }
+    };
 
     let rows = today
         .entries(settings.include_duha)
         .into_iter()
         .map(|(prayer, time)| Row {
-            name: prayer.name(),
+            prayer,
             time: time.with_timezone(&Local).format("%H:%M").to_string(),
             is_next: prayer == next.0,
         })
@@ -129,11 +150,7 @@ fn snapshot(settings: &Settings, now: DateTime<Local>) -> Result<Snapshot, Strin
 }
 
 fn notify(prayer: Prayer) -> Result<(), String> {
-    let body = if prayer == Prayer::Sunrise {
-        "Sunrise: Fajr time has ended".to_string()
-    } else {
-        format!("Time for {}", prayer.name())
-    };
+    let body = prayer.announcement();
     let status = Command::new("notify-send")
         .args([
             "--app-name",

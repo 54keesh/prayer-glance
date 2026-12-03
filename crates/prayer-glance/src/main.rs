@@ -1,7 +1,7 @@
 use chrono::{DateTime, Local, Utc};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use prayer_config::{AsrName, HighLatitudeName, MethodName, Overrides};
-use prayer_core::{calculate, next_prayer};
+use prayer_core::{calculate, just_started, next_prayer};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -81,6 +81,13 @@ fn run(cli: &Cli) -> Result<(), String> {
             match style {
                 Style::Time => println!("{} {}", prayer.name(), clock(time)),
                 Style::Countdown => {
+                    if let Some(started) =
+                        just_started(now, &settings.params, settings.include_duha)
+                            .map_err(|e| e.to_string())?
+                    {
+                        println!("{}", started.announcement());
+                        return Ok(());
+                    }
                     let seconds = (time - now.with_timezone(&Utc)).num_seconds().max(0);
                     let minutes = (seconds + 59) / 60;
                     println!(

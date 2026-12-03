@@ -93,6 +93,14 @@ impl Prayer {
             Prayer::Isha => "Isha",
         }
     }
+
+    /// Text to show when this prayer's time arrives. Sunrise only announces that Fajr has ended.
+    pub fn announcement(self) -> String {
+        match self {
+            Prayer::Sunrise => "Sunrise: Fajr time has ended".to_string(),
+            other => format!("Time for {}", other.name()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -356,6 +364,23 @@ pub fn next_prayer<Tz: TimeZone>(
     Ok((Prayer::Fajr, tomorrow.fajr))
 }
 
+/// The prayer whose time arrived within the last minute, if any.
+///
+/// Used to announce "Time for Asr" for the minute after it starts, before the countdown moves on.
+pub fn just_started<Tz: TimeZone>(
+    now: DateTime<Tz>,
+    params: &Params,
+    include_duha: bool,
+) -> Result<Option<Prayer>, CalcError> {
+    let instant = now.with_timezone(&Utc);
+    let times = calculate(now.date_naive(), params)?;
+    Ok(times
+        .entries(include_duha)
+        .into_iter()
+        .find(|(_, time)| *time <= instant && instant < *time + Duration::seconds(60))
+        .map(|(prayer, _)| prayer))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -403,6 +428,45 @@ mod tests {
         assert_eq!(local(t.asr), "16:06");
         assert_eq!(local(t.maghrib), "17:43");
         assert_eq!(local(t.isha), "19:03");
+    }
+
+    #[test]
+    fn just_started_announces_for_one_minute() {
+        let p = params(31.5204, 74.3587);
+        let at = |h, m, s| pkt().with_ymd_and_hms(2026, 12, 2, h, m, s).unwrap();
+        // Asr is 15:22 for these inputs.
+        assert_eq!(just_started(at(15, 21, 59), &p, false).unwrap(), None);
+        assert_eq!(
+            just_started(at(15, 22, 0), &p, false).unwrap(),
+            Some(Prayer::Asr)
+        );
+        assert_eq!(
+            just_started(at(15, 22, 59), &p, false).unwrap(),
+            Some(Prayer::Asr)
+        );
+        assert_eq!(just_started(at(15, 23, 0), &p, false).unwrap(), None);
+    }
+
+    #[test]
+    fn just_started_covers_sunrise_and_hides_duha_when_off() {
+        let p = params(31.5204, 74.3587);
+        let sunrise = pkt().with_ymd_and_hms(2026, 12, 2, 6, 45, 10).unwrap();
+        assert_eq!(
+            just_started(sunrise, &p, false).unwrap(),
+            Some(Prayer::Sunrise)
+        );
+        let duha = pkt().with_ymd_and_hms(2026, 12, 2, 7, 0, 10).unwrap();
+        assert_eq!(just_started(duha, &p, false).unwrap(), None);
+        assert_eq!(just_started(duha, &p, true).unwrap(), Some(Prayer::Duha));
+    }
+
+    #[test]
+    fn announcement_text() {
+        assert_eq!(Prayer::Asr.announcement(), "Time for Asr");
+        assert_eq!(
+            Prayer::Sunrise.announcement(),
+            "Sunrise: Fajr time has ended"
+        );
     }
 
     #[test]
