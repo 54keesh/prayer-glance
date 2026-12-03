@@ -1,4 +1,4 @@
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Datelike, Local, Utc};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use prayer_config::{AsrName, HighLatitudeName, MethodName, Overrides};
 use prayer_core::{calculate, countdown_label, just_started, next_prayer};
@@ -78,18 +78,19 @@ fn run(cli: &Cli) -> Result<(), String> {
         Command::Next { style } => {
             let (prayer, time) = next_prayer(now, &settings.params, settings.include_duha)
                 .map_err(|e| e.to_string())?;
+            let weekday = time.with_timezone(&Local).weekday();
             match style {
-                Style::Time => println!("{} {}", prayer.name(), clock(time)),
+                Style::Time => println!("{} {}", prayer.name_on(weekday), clock(time)),
                 Style::Countdown => {
                     if let Some(started) =
                         just_started(now, &settings.params, settings.include_duha)
                             .map_err(|e| e.to_string())?
                     {
-                        println!("{}", started.announcement());
+                        println!("{}", started.announcement(now.weekday()));
                         return Ok(());
                     }
                     let seconds = (time - now.with_timezone(&Utc)).num_seconds();
-                    println!("{}", countdown_label(prayer, seconds));
+                    println!("{}", countdown_label(prayer, weekday, seconds));
                 }
             }
         }
@@ -99,7 +100,11 @@ fn run(cli: &Cli) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             for (prayer, time) in times.entries(settings.include_duha) {
                 let marker = if prayer == next { ">" } else { " " };
-                println!("{marker} {:<8} {}", prayer.name(), clock(time));
+                println!(
+                    "{marker} {:<8} {}",
+                    prayer.name_on(now.weekday()),
+                    clock(time)
+                );
             }
         }
     }

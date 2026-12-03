@@ -1,6 +1,6 @@
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Datelike, Local, Utc};
 use ksni::blocking::TrayMethods;
-use prayer_config::{load, Overrides, Settings};
+use prayer_config::{load, DisplayMode, Overrides, Settings};
 use prayer_core::{
     calculate, countdown_label, just_started, minutes_left, next_prayer, reminder_text, Prayer,
 };
@@ -12,6 +12,7 @@ use std::time::Duration;
 
 struct Row {
     prayer: Prayer,
+    name: &'static str,
     time: String,
     is_next: bool,
 }
@@ -56,7 +57,7 @@ impl PrayerTray {
                 format!(
                     "{}{:<8} {}",
                     if r.is_next { "> " } else { "  " },
-                    r.prayer.name(),
+                    r.name,
                     r.time
                 )
             })
@@ -118,7 +119,7 @@ impl ksni::Tray for PrayerTray {
                     label: format!(
                         "{}   {}{}",
                         r.time,
-                        r.prayer.name(),
+                        r.name,
                         if r.is_next { "   ◀" } else { "" }
                     ),
                     icon_name: icon_for(r.prayer).into(),
@@ -149,21 +150,31 @@ fn snapshot(settings: &Settings, now: DateTime<Local>) -> Result<Snapshot, Strin
     let started =
         just_started(now, &settings.params, settings.include_duha).map_err(|e| e.to_string())?;
     let seconds = (next.1 - now.with_timezone(&Utc)).num_seconds();
+    // Dhuhr is Jumaah on Fridays, judged by the local day of the prayer in question.
+    let next_weekday = next.1.with_timezone(&Local).weekday();
     let reminder = match started {
         None if settings.notify_before_minutes > 0
             && minutes_left(seconds) == i64::from(settings.notify_before_minutes) =>
         {
             Some(reminder_text(
                 next.0,
+                next_weekday,
                 i64::from(settings.notify_before_minutes),
             ))
         }
         _ => None,
     };
     let label = match (&started, &reminder) {
-        (Some(prayer), _) => prayer.announcement(),
+        (Some(prayer), _) => prayer.announcement(now.weekday()),
         (None, Some(text)) => text.clone(),
-        (None, None) => countdown_label(next.0, seconds),
+        (None, None) => match settings.display_mode {
+            DisplayMode::Countdown => countdown_label(next.0, next_weekday, seconds),
+            DisplayMode::Time => format!(
+                "{}: {}",
+                next.0.name_on(next_weekday),
+                next.1.with_timezone(&Local).format("%H:%M")
+            ),
+        },
     };
 
     let rows = today
@@ -171,6 +182,7 @@ fn snapshot(settings: &Settings, now: DateTime<Local>) -> Result<Snapshot, Strin
         .into_iter()
         .map(|(prayer, time)| Row {
             prayer,
+            name: prayer.name_on(now.weekday()),
             time: time.with_timezone(&Local).format("%H:%M").to_string(),
             is_next: prayer == next.0,
         })
@@ -276,7 +288,7 @@ fn main() -> ExitCode {
     let result = match args.next().as_deref() {
         None => return run_tray(),
         Some("autostart") => autostart(args.next().as_deref()),
-        Some("notify-test") => notify(&Prayer::Asr.announcement()),
+        Some("notify-test") => notify(&Prayer::Asr.announcement(Local::now().weekday())),
         Some("-h" | "--help") => {
             println!("{USAGE}");
             Ok(())
@@ -356,7 +368,8 @@ fn run_tray() -> ExitCode {
         let now = Local::now();
         // Best effort: a missing notify-send must not stop the tray.
         if settings.notify && now.with_timezone(&Utc) >= pending.1 {
-            let _ = notify(&pending.0.announcement());
+            let weekday = pending.1.with_timezone(&Local).weekday();
+            let _ = notify(&pending.0.announcement(weekday));
         }
         match snapshot(&settings, now) {
             Ok(s) => {

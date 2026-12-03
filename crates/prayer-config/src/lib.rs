@@ -35,6 +35,17 @@ pub enum HighLatitudeName {
     Angle,
 }
 
+/// What the tray label shows for the next prayer.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DisplayMode {
+    /// "Asr in 01:23"
+    #[default]
+    Countdown,
+    /// "Asr: 15:42"
+    Time,
+}
+
 /// The most minutes ahead of a prayer a reminder can be set for.
 pub const MAX_NOTIFY_BEFORE_MINUTES: u32 = 20;
 
@@ -51,6 +62,7 @@ struct FileConfig {
     isha_angle: Option<f64>,
     notify: bool,
     notify_before_minutes: u32,
+    display_mode: DisplayMode,
 }
 
 impl Default for FileConfig {
@@ -66,6 +78,7 @@ impl Default for FileConfig {
             isha_angle: None,
             notify: true,
             notify_before_minutes: 0,
+            display_mode: DisplayMode::default(),
         }
     }
 }
@@ -88,6 +101,8 @@ pub struct Settings {
     pub notify: bool,
     /// Minutes ahead of each prayer to send a reminder; 0 means no reminder.
     pub notify_before_minutes: u32,
+    /// What the tray label shows between prayers.
+    pub display_mode: DisplayMode,
 }
 
 pub fn default_config_path() -> Option<PathBuf> {
@@ -168,5 +183,6 @@ pub fn load(config: Option<PathBuf>, overrides: &Overrides) -> Result<Settings, 
         include_duha: overrides.duha || file.include_duha,
         notify: file.notify,
         notify_before_minutes: file.notify_before_minutes,
+        display_mode: file.display_mode,
     })
 }

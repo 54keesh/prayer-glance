@@ -6,7 +6,7 @@
 //! reaches a given angle below the horizon, or an object's shadow reaches a
 //! given length.
 
-use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc, Weekday};
 use std::fmt;
 
 /// Fajr and Isha calculation method.
@@ -94,11 +94,19 @@ impl Prayer {
         }
     }
 
+    /// The name shown on `weekday`: Dhuhr is called Jumaah on Fridays.
+    pub fn name_on(self, weekday: Weekday) -> &'static str {
+        match self {
+            Prayer::Dhuhr if weekday == Weekday::Fri => "Jumaah",
+            other => other.name(),
+        }
+    }
+
     /// Text to show when this prayer's time arrives. Sunrise only announces that Fajr has ended.
-    pub fn announcement(self) -> String {
+    pub fn announcement(self, weekday: Weekday) -> String {
         match self {
             Prayer::Sunrise => "Fajr time has ended".to_string(),
-            other => format!("Time for {}", other.name()),
+            other => format!("Time for {}", other.name_on(weekday)),
         }
     }
 }
@@ -370,20 +378,20 @@ pub fn minutes_left(seconds_left: i64) -> i64 {
 }
 
 /// Countdown text such as "Isha in 00:20".
-pub fn countdown_label(prayer: Prayer, seconds_left: i64) -> String {
+pub fn countdown_label(prayer: Prayer, weekday: Weekday, seconds_left: i64) -> String {
     let minutes = minutes_left(seconds_left);
     format!(
         "{} in {:02}:{:02}",
-        prayer.name(),
+        prayer.name_on(weekday),
         minutes / 60,
         minutes % 60
     )
 }
 
 /// Reminder text such as "Isha in 20 minutes", sent ahead of the prayer.
-pub fn reminder_text(prayer: Prayer, minutes: i64) -> String {
+pub fn reminder_text(prayer: Prayer, weekday: Weekday, minutes: i64) -> String {
     let unit = if minutes == 1 { "minute" } else { "minutes" };
-    format!("{} in {minutes} {unit}", prayer.name())
+    format!("{} in {minutes} {unit}", prayer.name_on(weekday))
 }
 
 /// The prayer whose time arrived within the last minute, if any.
@@ -484,7 +492,7 @@ mod tests {
 
     #[test]
     fn countdown_rounds_partial_minutes_up() {
-        let label = |s| countdown_label(Prayer::Isha, s);
+        let label = |s| countdown_label(Prayer::Isha, Weekday::Mon, s);
         assert_eq!(label(20 * 60), "Isha in 00:20");
         assert_eq!(label(19 * 60 + 1), "Isha in 00:20");
         assert_eq!(label(19 * 60), "Isha in 00:19");
@@ -494,7 +502,7 @@ mod tests {
 
     #[test]
     fn countdown_crosses_the_hour_and_never_goes_negative() {
-        let label = |s| countdown_label(Prayer::Fajr, s);
+        let label = |s| countdown_label(Prayer::Fajr, Weekday::Mon, s);
         assert_eq!(label(60 * 60), "Fajr in 01:00");
         assert_eq!(label(65 * 60), "Fajr in 01:05");
         assert_eq!(label(60 * 60 + 1), "Fajr in 01:01");
@@ -504,15 +512,43 @@ mod tests {
 
     #[test]
     fn reminder_text_pluralises() {
-        assert_eq!(reminder_text(Prayer::Isha, 20), "Isha in 20 minutes");
-        assert_eq!(reminder_text(Prayer::Asr, 1), "Asr in 1 minute");
-        assert_eq!(reminder_text(Prayer::Sunrise, 15), "Sunrise in 15 minutes");
+        assert_eq!(
+            reminder_text(Prayer::Isha, Weekday::Mon, 20),
+            "Isha in 20 minutes"
+        );
+        assert_eq!(
+            reminder_text(Prayer::Asr, Weekday::Mon, 1),
+            "Asr in 1 minute"
+        );
+        assert_eq!(
+            reminder_text(Prayer::Sunrise, Weekday::Mon, 15),
+            "Sunrise in 15 minutes"
+        );
+    }
+
+    #[test]
+    fn dhuhr_is_jumaah_only_on_friday() {
+        assert_eq!(Prayer::Dhuhr.name_on(Weekday::Fri), "Jumaah");
+        assert_eq!(Prayer::Dhuhr.name_on(Weekday::Thu), "Dhuhr");
+        assert_eq!(Prayer::Asr.name_on(Weekday::Fri), "Asr");
+        assert_eq!(Prayer::Dhuhr.announcement(Weekday::Fri), "Time for Jumaah");
+        assert_eq!(
+            countdown_label(Prayer::Dhuhr, Weekday::Fri, 600),
+            "Jumaah in 00:10"
+        );
+        assert_eq!(
+            reminder_text(Prayer::Dhuhr, Weekday::Fri, 15),
+            "Jumaah in 15 minutes"
+        );
     }
 
     #[test]
     fn announcement_text() {
-        assert_eq!(Prayer::Asr.announcement(), "Time for Asr");
-        assert_eq!(Prayer::Sunrise.announcement(), "Fajr time has ended");
+        assert_eq!(Prayer::Asr.announcement(Weekday::Mon), "Time for Asr");
+        assert_eq!(
+            Prayer::Sunrise.announcement(Weekday::Mon),
+            "Fajr time has ended"
+        );
     }
 
     #[test]
