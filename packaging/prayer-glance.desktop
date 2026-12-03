@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Prayer Glance
+Comment=Next prayer countdown in the system tray
+Exec=prayer-tray
+Icon=prayer-glance
+Terminal=false
+Categories=Utility;
+Keywords=prayer;salah;salat;namaz;islam;
+StartupNotify=false

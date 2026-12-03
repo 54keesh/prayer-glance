@@ -12,3 +12,28 @@ prayer-config = { path = "../prayer-config" }
 chrono.workspace = true
 dirs = "5"
 ksni = { version = "0.3.8", features = ["blocking", "ayatana"] }
+
+# The Debian package for the whole workspace is described here, because cargo-deb needs a package
+# to read it from. Build it with `make deb` from the repository root.
+[package.metadata.deb]
+name = "prayer-glance"
+maintainer = "Muhammad Kashif <kashifraza8999@gmail.com>"
+copyright = "2026, Muhammad Kashif"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Shows the next prayer and a countdown in the system tray, with notifications, a \
+settings window and a command line tool for tmux and status bars. Prayer times \
+are calculated offline."""
+section = "utils"
+priority = "optional"
+depends = "$auto, libgtk-4-1 (>= 4.6), libadwaita-1-0 (>= 1.1)"
+recommends = "curl, libnotify-bin, gnome-shell-extension-appindicator, fonts-noto-color-emoji"
+assets = [
+    ["target/release/prayer-tray", "usr/bin/", "755"],
+    ["target/release/prayer-glance", "usr/bin/", "755"],
+    ["target/release/prayer-settings", "usr/bin/", "755"],
+    ["../../packaging/prayer-glance.desktop", "usr/share/applications/", "644"],
+    ["assets/mosque.png", "usr/share/icons/hicolor/128x128/apps/prayer-glance.png", "644"],
+    ["../../README.md", "usr/share/doc/prayer-glance/", "644"],
+    ["../../config.example.toml", "usr/share/doc/prayer-glance/", "644"],
+]

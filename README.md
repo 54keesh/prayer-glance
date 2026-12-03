@@ -25,7 +25,24 @@ Sunrise is listed because it is when Fajr ends.
 | tmux and tmux-powerline | Working (see below) |
 | `prayer-tray`: system tray app (Linux) | Working: registers, publishes the countdown, tooltip, menu and notifications |
 
-## Build and install
+## Install on Ubuntu
+
+Install the `.deb` package, which puts all three programs in `/usr/bin`, adds "Prayer Glance" to the app grid and pulls in what it needs. It needs Ubuntu 22.04 or newer, on amd64:
+
+```sh
+sudo apt install ./prayer-glance_0.1.0-1_amd64.deb
+```
+
+Then open **Prayer Glance** from the app grid. On a first run it opens the settings window so you can pick your city, and the **Start at login** switch there turns on autostart. Afterwards the settings are in the tray menu, under `Settings…`. Nothing needs to be built or edited by hand.
+
+To build the package yourself, on the oldest Ubuntu you want to support (a package built on a newer one will not install on an older one):
+
+```sh
+cargo install cargo-deb
+make deb     # writes target/debian/prayer-glance_<version>-1_amd64.deb
+```
+
+## Build and install from source
 
 Needs Rust 1.89 or newer. The optional settings window (`prayer-settings`) also needs the GTK4 and libadwaita development files, for example `sudo apt install libgtk-4-dev libadwaita-1-dev` on Debian and Ubuntu.
 
