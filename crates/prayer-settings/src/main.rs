@@ -478,9 +478,17 @@ fn build_ui(app: &adw::Application, path: PathBuf) {
 
 fn main() -> glib::ExitCode {
     let app = adw::Application::builder().application_id(APP_ID).build();
-    app.connect_activate(|app| match default_config_path() {
-        Some(path) => build_ui(app, path),
-        None => show_problem(app, "Cannot find the config directory."),
+    app.connect_activate(|app| {
+        // A second launch is forwarded to the running instance, which lands here again. Show
+        // the window it already has instead of opening another.
+        if let Some(window) = app.windows().first() {
+            window.present();
+            return;
+        }
+        match default_config_path() {
+            Some(path) => build_ui(app, path),
+            None => show_problem(app, "Cannot find the config directory."),
+        }
     });
     app.run()
 }
