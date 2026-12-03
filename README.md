@@ -78,7 +78,7 @@ tmux-powerline: copy [`integrations/tmux-powerline/prayer_glance.sh`](integratio
 - **Menu:** today's times with an icon per prayer and the next one marked with 🟢. The rows only display information, so they are greyed out and not clickable, except the next prayer, which keeps the normal colour (clicking it only closes the menu). There is no Quit item; stop the tray with `pkill prayer-tray`. The icons are theme icon names (weather icons), so a theme without them shows none.
 - **Tray icon:** the mosque emoji (🕌) as drawn by Noto Color Emoji, written to `~/.cache/prayer-glance/icons/` at startup.
 - **Notifications:** at each prayer time it runs `notify-send` (best effort, silently skipped if it is missing). Set `notify = false` in the config to turn them off. Set `notify_before_minutes` (0 to 20, default 0 which is off) to also get a reminder such as `Isha in 20 minutes` that long before every prayer, including Sunrise and Duha. The label shows the same text for that minute.
-- **Settings window:** the tray menu has a `Settings…` item that opens `prayer-settings`, a GTK4 and libadwaita window for the location, calculation method, Asr, high latitude, Duha, display mode and notifications. You can also run `prayer-settings` yourself. Changes are saved to the config as you make them, keeping any comments you wrote in the file.
+- **Settings window:** the tray menu has a `Settings…` item that opens `prayer-settings`, a GTK4 and libadwaita window for the location, calculation method, Asr, high latitude, Duha, display mode and notifications. You can also run `prayer-settings` yourself. Changes are saved to the config as you make them, keeping any comments you wrote in the file. The Location group also has a city search: type a name, press Enter and pick a match to fill in the latitude and longitude. It uses the [Open-Meteo geocoding API](https://open-meteo.com/en/docs/geocoding-api) through `curl` (so it needs `curl` and a network connection), and only the text you type is sent.
 - **Live reload:** the tray watches the config file and applies a change within a second, whether it came from the settings window or a text editor, so it never needs a restart. If the file becomes invalid it keeps the previous settings and prints the error to stderr.
 - **Config:** the same `~/.config/prayer-glance/config.toml` as the command line.
 
@@ -133,6 +133,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 - Prayer time formulas: [praytimes.org](https://praytimes.org) (MIT).
 - Tray icon: the mosque emoji image from [Noto Color Emoji](https://github.com/googlefonts/noto-emoji), rendered from the font (SIL Open Font License 1.1).
+- City search: the [Open-Meteo geocoding API](https://open-meteo.com/en/docs/geocoding-api). Check its terms before using it heavily.
 
 ## Licence
 

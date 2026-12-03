@@ -1,3 +1,5 @@
+mod geocode;
+
 use adw::prelude::*;
 use gtk::glib;
 use prayer_config::{
@@ -110,7 +112,84 @@ fn spin_row(
     (row, spin)
 }
 
-fn location_group(config: &FileConfig, save: &Save) -> adw::PreferencesGroup {
+type Rows = Rc<RefCell<Vec<adw::ActionRow>>>;
+
+/// Everything the city search needs to show progress and fill in the location.
+#[derive(Clone)]
+struct CitySearch {
+    entry: gtk::Entry,
+    button: gtk::Button,
+    results: adw::PreferencesGroup,
+    rows: Rows,
+    lat: gtk::SpinButton,
+    lon: gtk::SpinButton,
+    overlay: adw::ToastOverlay,
+}
+
+impl CitySearch {
+    fn toast(&self, message: &str) {
+        self.overlay.add_toast(adw::Toast::new(message));
+    }
+
+    fn clear_results(&self) {
+        for row in self.rows.borrow_mut().drain(..) {
+            self.results.remove(&row);
+        }
+        self.results.set_visible(false);
+    }
+
+    /// Looks the typed name up without blocking the window, then lists the matches.
+    fn run(&self) {
+        let query = self.entry.text().trim().to_string();
+        if query.is_empty() {
+            return;
+        }
+        self.button.set_sensitive(false);
+        self.button.set_label("Searching…");
+
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let outcome = gtk::gio::spawn_blocking(move || geocode::search(&query)).await;
+            this.button.set_sensitive(true);
+            this.button.set_label("Search");
+            this.clear_results();
+
+            let places = match outcome {
+                Ok(Ok(places)) => places,
+                Ok(Err(message)) => return this.toast(&message),
+                Err(_) => return this.toast("The search stopped unexpectedly"),
+            };
+            if places.is_empty() {
+                return this.toast("No place found with that name");
+            }
+            for place in places {
+                // Row titles are markup, so a name with an ampersand must be escaped.
+                let row = adw::ActionRow::builder()
+                    .title(glib::markup_escape_text(&place.label).as_str())
+                    .subtitle(format!("{:.4}, {:.4}", place.latitude, place.longitude))
+                    .activatable(true)
+                    .build();
+                let picked = this.clone();
+                row.connect_activated(move |_| {
+                    picked.lat.set_value(place.latitude);
+                    picked.lon.set_value(place.longitude);
+                    picked.clear_results();
+                    picked.toast(&format!("Location set to {}", place.label));
+                });
+                this.results.add(&row);
+                this.rows.borrow_mut().push(row);
+            }
+            this.results.set_visible(true);
+        });
+    }
+}
+
+/// The Location group, and a results group that stays hidden until a search finds something.
+fn location_group(
+    config: &FileConfig,
+    save: &Save,
+    overlay: &adw::ToastOverlay,
+) -> (adw::PreferencesGroup, adw::PreferencesGroup) {
     let unset = config.latitude.is_none() || config.longitude.is_none();
     let group = adw::PreferencesGroup::builder()
         .title("Location")
@@ -147,9 +226,45 @@ fn location_group(config: &FileConfig, save: &Save) -> adw::PreferencesGroup {
         let value = spin.value();
         s(&|c| c.longitude = Some(value));
     });
+
+    let entry = gtk::Entry::builder()
+        .placeholder_text("City name")
+        .width_chars(16)
+        .valign(gtk::Align::Center)
+        .build();
+    let button = gtk::Button::builder()
+        .label("Search")
+        .valign(gtk::Align::Center)
+        .build();
+    let search_row = adw::ActionRow::builder()
+        .title("Find your city")
+        .subtitle("Only the text you type is sent")
+        .build();
+    search_row.add_suffix(&entry);
+    search_row.add_suffix(&button);
+
+    let results = adw::PreferencesGroup::builder()
+        .title("Search results")
+        .description("Pick one to fill in the latitude and longitude.")
+        .visible(false)
+        .build();
+    let search = CitySearch {
+        entry: entry.clone(),
+        button: button.clone(),
+        results: results.clone(),
+        rows: Rows::default(),
+        lat: lat.clone(),
+        lon: lon.clone(),
+        overlay: overlay.clone(),
+    };
+    let on_click = search.clone();
+    button.connect_clicked(move |_| on_click.run());
+    entry.connect_activate(move |_| search.run());
+
+    group.add(&search_row);
     group.add(&lat_row);
     group.add(&lon_row);
-    group
+    (group, results)
 }
 
 fn calculation_group(config: &FileConfig, save: &Save) -> adw::PreferencesGroup {
@@ -343,7 +458,9 @@ fn build_ui(app: &adw::Application, path: PathBuf) {
     };
 
     let page = adw::PreferencesPage::new();
-    page.add(&location_group(&config, &save));
+    let (location, results) = location_group(&config, &save, &overlay);
+    page.add(&location);
+    page.add(&results);
     page.add(&calculation_group(&config, &save));
     page.add(&display_group(&config, &save));
     page.add(&notifications_group(&config, &save));

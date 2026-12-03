@@ -10,3 +10,5 @@ repository.workspace = true
 prayer-config = { path = "../prayer-config" }
 gtk = { package = "gtk4", version = "0.9", features = ["v4_6"] }
 adw = { package = "libadwaita", version = "0.7", features = ["v1_1"] }
+serde_json = "1.0.154"
+serde = { version = "1.0.229", features = ["derive"] }
