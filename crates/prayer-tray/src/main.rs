@@ -1,14 +1,14 @@
 use chrono::{DateTime, Datelike, Local, Utc};
 use ksni::blocking::TrayMethods;
-use prayer_config::{load, DisplayMode, Overrides, Settings};
+use prayer_config::{default_config_path, load, DisplayMode, Overrides, Settings};
 use prayer_core::{
     calculate, countdown_label, just_started, minutes_left, next_prayer, reminder_text, Prayer,
 };
 use std::fs::{File, TryLockError};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 struct Row {
     prayer: Prayer,
@@ -107,7 +107,7 @@ impl ksni::Tray for PrayerTray {
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         use ksni::menu::StandardItem;
-        let items: Vec<ksni::MenuItem<Self>> = self
+        let mut items: Vec<ksni::MenuItem<Self>> = self
             .rows
             .iter()
             .map(|r| {
@@ -129,6 +129,16 @@ impl ksni::Tray for PrayerTray {
                 .into()
             })
             .collect();
+        items.push(ksni::MenuItem::Separator);
+        items.push(
+            StandardItem {
+                label: "Settings…".into(),
+                icon_name: "preferences-system".into(),
+                activate: Box::new(|_| open_settings()),
+                ..Default::default()
+            }
+            .into(),
+        );
         items
     }
 }
@@ -279,8 +289,26 @@ fn autostart(action: Option<&str>) -> Result<(), String> {
 
 const USAGE: &str = "usage: prayer-tray [autostart enable|disable|status | notify-test]\n\nWith no arguments, runs the tray app.";
 
-fn seconds_until_next_minute() -> u64 {
-    60 - (Local::now().timestamp() as u64 % 60)
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok()?.modified().ok()
+}
+
+/// Starts the settings window, which sits next to this program when both were installed together.
+fn open_settings() {
+    let program = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("prayer-settings")))
+        .filter(|path| path.exists())
+        .unwrap_or_else(|| PathBuf::from("prayer-settings"));
+    match Command::new(&program).spawn() {
+        Ok(mut child) => {
+            // Reap it when the window closes.
+            thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+        Err(e) => eprintln!("prayer-tray: cannot start {}: {e}", program.display()),
+    }
 }
 
 fn main() -> ExitCode {
@@ -331,7 +359,7 @@ fn run_tray() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let settings = match load(None, &Overrides::default()) {
+    let mut settings = match load(None, &Overrides::default()) {
         Ok(s) => s,
         Err(message) => {
             eprintln!("prayer-tray: {message}");
@@ -363,13 +391,36 @@ fn run_tray() -> ExitCode {
 
     // The prayer time a reminder was last sent for, so it goes out once even after a suspend.
     let mut reminded: Option<DateTime<Utc>> = None;
+    let config_path = default_config_path();
+    let mut config_stamp = config_path.as_deref().and_then(modified);
+    let mut last_minute = Local::now().timestamp() / 60;
     loop {
-        thread::sleep(Duration::from_secs(seconds_until_next_minute()));
+        // Wake every second so a saved config shows up at once; the per-minute work waits for
+        // the minute to change.
+        thread::sleep(Duration::from_secs(1));
         let now = Local::now();
-        // Best effort: a missing notify-send must not stop the tray.
-        if settings.notify && now.with_timezone(&Utc) >= pending.1 {
-            let weekday = pending.1.with_timezone(&Local).weekday();
-            let _ = notify(&pending.0.announcement(weekday));
+        let stamp = config_path.as_deref().and_then(modified);
+        let config_changed = stamp != config_stamp;
+        let minute = now.timestamp() / 60;
+        let new_minute = minute != last_minute;
+        if !config_changed && !new_minute {
+            continue;
+        }
+
+        if config_changed {
+            config_stamp = stamp;
+            match load(None, &Overrides::default()) {
+                Ok(s) => settings = s,
+                Err(message) => eprintln!("prayer-tray: keeping the old settings: {message}"),
+            }
+        }
+        if new_minute {
+            last_minute = minute;
+            // Best effort: a missing notify-send must not stop the tray.
+            if settings.notify && now.with_timezone(&Utc) >= pending.1 {
+                let weekday = pending.1.with_timezone(&Local).weekday();
+                let _ = notify(&pending.0.announcement(weekday));
+            }
         }
         match snapshot(&settings, now) {
             Ok(s) => {

@@ -1,0 +1,369 @@
+use adw::prelude::*;
+use gtk::glib;
+use prayer_config::{
+    default_config_path, read_file_config, write_file_config, AsrName, DisplayMode, FileConfig,
+    HighLatitudeName, MethodName, MAX_NOTIFY_BEFORE_MINUTES,
+};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+const APP_ID: &str = "dev.prayerglance.Settings";
+
+static METHODS: [(MethodName, &str); 10] = [
+    (MethodName::Mwl, "Muslim World League"),
+    (MethodName::Egypt, "Egypt (Survey Authority)"),
+    (MethodName::France, "France (UOIF)"),
+    (MethodName::Isna, "North America (ISNA)"),
+    (MethodName::Karachi, "Karachi, Islamic Sciences"),
+    (MethodName::Turkey, "Turkey (Diyanet)"),
+    (MethodName::Makkah, "Makkah (Umm al-Qura)"),
+    (MethodName::Malaysia, "Malaysia (JAKIM)"),
+    (MethodName::Russia, "Russia"),
+    (MethodName::Custom, "Custom angles"),
+];
+static ASRS: [(AsrName, &str); 2] = [
+    (AsrName::Standard, "Standard (Shafi, Maliki, Hanbali)"),
+    (AsrName::Hanafi, "Hanafi"),
+];
+static HIGH_LATITUDES: [(HighLatitudeName, &str); 3] = [
+    (HighLatitudeName::NightMiddle, "Middle of the night"),
+    (HighLatitudeName::NightSeventh, "Seventh of the night"),
+    (HighLatitudeName::Angle, "Angle based"),
+];
+static DISPLAY_MODES: [(DisplayMode, &str); 2] = [
+    (DisplayMode::Countdown, "Countdown"),
+    (DisplayMode::Time, "Time"),
+];
+
+// Defaults the loader uses when the file leaves these out.
+const DEFAULT_METHOD: MethodName = MethodName::Mwl;
+const DEFAULT_ASR: AsrName = AsrName::Standard;
+const DEFAULT_HIGH_LATITUDE: HighLatitudeName = HighLatitudeName::NightMiddle;
+const DEFAULT_FAJR_ANGLE: f64 = 18.0;
+const DEFAULT_ISHA_ANGLE: f64 = 17.0;
+
+type Edit<'a> = &'a dyn Fn(&mut FileConfig);
+type Save = Rc<dyn Fn(Edit)>;
+
+fn index_of<T: PartialEq + Copy>(items: &[(T, &str)], value: T) -> u32 {
+    items.iter().position(|(v, _)| *v == value).unwrap_or(0) as u32
+}
+
+fn combo<T: Copy + 'static>(
+    title: &str,
+    subtitle: Option<&str>,
+    items: &'static [(T, &'static str)],
+    selected: u32,
+    on_change: impl Fn(T) + 'static,
+) -> adw::ComboRow {
+    let labels: Vec<&str> = items.iter().map(|(_, label)| *label).collect();
+    let row = adw::ComboRow::builder()
+        .title(title)
+        .model(&gtk::StringList::new(&labels))
+        .selected(selected)
+        .build();
+    if let Some(subtitle) = subtitle {
+        row.set_subtitle(subtitle);
+    }
+    row.connect_selected_notify(move |row| {
+        if let Some((value, _)) = items.get(row.selected() as usize) {
+            on_change(*value);
+        }
+    });
+    row
+}
+
+fn switch_row(title: &str, subtitle: Option<&str>, active: bool) -> (adw::ActionRow, gtk::Switch) {
+    let switch = gtk::Switch::builder()
+        .active(active)
+        .valign(gtk::Align::Center)
+        .build();
+    let row = adw::ActionRow::builder()
+        .title(title)
+        .activatable_widget(&switch)
+        .build();
+    if let Some(subtitle) = subtitle {
+        row.set_subtitle(subtitle);
+    }
+    row.add_suffix(&switch);
+    (row, switch)
+}
+
+fn spin_row(
+    title: &str,
+    subtitle: Option<&str>,
+    value: f64,
+    range: (f64, f64),
+    step: f64,
+    digits: u32,
+) -> (adw::ActionRow, gtk::SpinButton) {
+    let adjustment = gtk::Adjustment::new(value, range.0, range.1, step, step * 10.0, 0.0);
+    let spin = gtk::SpinButton::new(Some(&adjustment), step, digits);
+    spin.set_valign(gtk::Align::Center);
+    spin.set_numeric(true);
+    let row = adw::ActionRow::builder().title(title).build();
+    if let Some(subtitle) = subtitle {
+        row.set_subtitle(subtitle);
+    }
+    row.add_suffix(&spin);
+    (row, spin)
+}
+
+fn location_group(config: &FileConfig, save: &Save) -> adw::PreferencesGroup {
+    let unset = config.latitude.is_none() || config.longitude.is_none();
+    let group = adw::PreferencesGroup::builder()
+        .title("Location")
+        .description(if unset {
+            "Not set yet. Prayer times need both a latitude and a longitude."
+        } else {
+            "Used to calculate prayer times."
+        })
+        .build();
+
+    let (lat_row, lat) = spin_row(
+        "Latitude",
+        Some("Degrees, north is positive"),
+        config.latitude.unwrap_or(0.0),
+        (-90.0, 90.0),
+        0.01,
+        4,
+    );
+    let (lon_row, lon) = spin_row(
+        "Longitude",
+        Some("Degrees, east is positive"),
+        config.longitude.unwrap_or(0.0),
+        (-180.0, 180.0),
+        0.01,
+        4,
+    );
+    let s = save.clone();
+    lat.connect_value_changed(move |spin| {
+        let value = spin.value();
+        s(&|c| c.latitude = Some(value));
+    });
+    let s = save.clone();
+    lon.connect_value_changed(move |spin| {
+        let value = spin.value();
+        s(&|c| c.longitude = Some(value));
+    });
+    group.add(&lat_row);
+    group.add(&lon_row);
+    group
+}
+
+fn calculation_group(config: &FileConfig, save: &Save) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder()
+        .title("Calculation")
+        .build();
+
+    let method = config.method.unwrap_or(DEFAULT_METHOD);
+
+    // The angle rows only matter for the custom method, so they show only then.
+    let (fajr_row, fajr) = spin_row(
+        "Fajr angle",
+        Some("Degrees below the horizon"),
+        config.fajr_angle.unwrap_or(DEFAULT_FAJR_ANGLE),
+        (0.0, 30.0),
+        0.5,
+        1,
+    );
+    let (isha_row, isha) = spin_row(
+        "Isha angle",
+        Some("Degrees below the horizon"),
+        config.isha_angle.unwrap_or(DEFAULT_ISHA_ANGLE),
+        (0.0, 30.0),
+        0.5,
+        1,
+    );
+    fajr_row.set_visible(method == MethodName::Custom);
+    isha_row.set_visible(method == MethodName::Custom);
+    let s = save.clone();
+    fajr.connect_value_changed(move |spin| {
+        let value = spin.value();
+        s(&|c| c.fajr_angle = Some(value));
+    });
+    let s = save.clone();
+    isha.connect_value_changed(move |spin| {
+        let value = spin.value();
+        s(&|c| c.isha_angle = Some(value));
+    });
+
+    let s = save.clone();
+    let (fajr_shown, isha_shown) = (fajr_row.clone(), isha_row.clone());
+    let method_row = combo(
+        "Preset methods",
+        None,
+        &METHODS,
+        index_of(&METHODS, method),
+        move |m| {
+            let custom = m == MethodName::Custom;
+            fajr_shown.set_visible(custom);
+            isha_shown.set_visible(custom);
+            // A custom method is invalid without angles, so write the ones on screen.
+            let (fajr, isha) = (fajr.value(), isha.value());
+            s(&|c| {
+                c.method = Some(m);
+                if custom {
+                    c.fajr_angle = Some(fajr);
+                    c.isha_angle = Some(isha);
+                }
+            });
+        },
+    );
+
+    let s = save.clone();
+    let asr_row = combo(
+        "Asr shadow method",
+        None,
+        &ASRS,
+        index_of(&ASRS, config.asr.unwrap_or(DEFAULT_ASR)),
+        move |a| s(&|c| c.asr = Some(a)),
+    );
+    let s = save.clone();
+    let high_row = combo(
+        "High latitude adjustment",
+        Some("Only matters far from the equator"),
+        &HIGH_LATITUDES,
+        index_of(
+            &HIGH_LATITUDES,
+            config.high_latitude.unwrap_or(DEFAULT_HIGH_LATITUDE),
+        ),
+        move |h| s(&|c| c.high_latitude = Some(h)),
+    );
+    let (duha_row, duha) = switch_row(
+        "Include sunnah prayers",
+        Some("Adds Duha, 15 minutes after sunrise"),
+        config.include_duha,
+    );
+    let s = save.clone();
+    duha.connect_active_notify(move |switch| {
+        let active = switch.is_active();
+        s(&|c| c.include_duha = active);
+    });
+
+    group.add(&method_row);
+    group.add(&fajr_row);
+    group.add(&isha_row);
+    group.add(&asr_row);
+    group.add(&high_row);
+    group.add(&duha_row);
+    group
+}
+
+fn display_group(config: &FileConfig, save: &Save) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder().title("Display").build();
+    let s = save.clone();
+    let row = combo(
+        "Display mode",
+        Some("Next prayer as a countdown or a time"),
+        &DISPLAY_MODES,
+        index_of(&DISPLAY_MODES, config.display_mode),
+        move |mode| s(&|c| c.display_mode = mode),
+    );
+    group.add(&row);
+    group
+}
+
+fn notifications_group(config: &FileConfig, save: &Save) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder()
+        .title("Notifications")
+        .build();
+    let (notify_row, notify) = switch_row("Send notifications", None, config.notify);
+    let (minutes_row, minutes) = spin_row(
+        "Number of minutes to notify before prayer",
+        Some("0 turns the reminder off"),
+        f64::from(config.notify_before_minutes),
+        (0.0, f64::from(MAX_NOTIFY_BEFORE_MINUTES)),
+        1.0,
+        0,
+    );
+    minutes_row.set_sensitive(config.notify);
+
+    let s = save.clone();
+    let minutes_shown = minutes_row.clone();
+    notify.connect_active_notify(move |switch| {
+        let active = switch.is_active();
+        minutes_shown.set_sensitive(active);
+        s(&|c| c.notify = active);
+    });
+    let s = save.clone();
+    minutes.connect_value_changed(move |spin| {
+        let value = spin.value_as_int().max(0) as u32;
+        s(&|c| c.notify_before_minutes = value);
+    });
+
+    group.add(&notify_row);
+    group.add(&minutes_row);
+    group
+}
+
+fn window_with(app: &adw::Application, child: &impl IsA<gtk::Widget>) {
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    content.append(&adw::HeaderBar::new());
+    child.set_vexpand(true);
+    content.append(child);
+    adw::ApplicationWindow::builder()
+        .application(app)
+        .title("Prayer Glance Settings")
+        .default_width(560)
+        .default_height(760)
+        .content(&content)
+        .build()
+        .present();
+}
+
+fn show_problem(app: &adw::Application, message: &str) {
+    let page = adw::StatusPage::builder()
+        .icon_name("dialog-error-symbolic")
+        .title("Cannot open the settings")
+        .description(message)
+        .build();
+    window_with(app, &page);
+}
+
+fn build_ui(app: &adw::Application, path: PathBuf) {
+    let config = match read_file_config(&path) {
+        Ok(config) => config,
+        Err(message) => return show_problem(app, &message),
+    };
+
+    let overlay = adw::ToastOverlay::new();
+    let state = Rc::new(RefCell::new(config.clone()));
+    // Every change is written to the file straight away; the tray reloads it on its own.
+    let save: Save = {
+        let overlay = overlay.clone();
+        Rc::new(move |edit: Edit| {
+            let mut config = state.borrow_mut();
+            edit(&mut config);
+            if let Err(message) = write_file_config(&path, &config) {
+                overlay.add_toast(adw::Toast::new(&message));
+            }
+        })
+    };
+
+    let page = adw::PreferencesPage::new();
+    page.add(&location_group(&config, &save));
+    page.add(&calculation_group(&config, &save));
+    page.add(&display_group(&config, &save));
+    page.add(&notifications_group(&config, &save));
+    page.add(
+        &adw::PreferencesGroup::builder()
+            .description(
+                "Changes are saved as you make them. The tray picks them up automatically.",
+            )
+            .build(),
+    );
+
+    overlay.set_child(Some(&page));
+    window_with(app, &overlay);
+}
+
+fn main() -> glib::ExitCode {
+    let app = adw::Application::builder().application_id(APP_ID).build();
+    app.connect_activate(|app| match default_config_path() {
+        Some(path) => build_ui(app, path),
+        None => show_problem(app, "Cannot find the config directory."),
+    });
+    app.run()
+}

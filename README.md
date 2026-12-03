@@ -27,11 +27,12 @@ Sunrise is listed because it is when Fajr ends.
 
 ## Build and install
 
-Needs Rust 1.87 or newer.
+Needs Rust 1.89 or newer. The optional settings window (`prayer-settings`) also needs the GTK4 and libadwaita development files, for example `sudo apt install libgtk-4-dev libadwaita-1-dev` on Debian and Ubuntu.
 
 ```sh
 cargo install --path crates/prayer-glance
 cargo install --path crates/prayer-tray    # optional tray app
+cargo install --path crates/prayer-settings    # optional settings window for the tray (needs GTK4 and libadwaita)
 mkdir -p ~/.config/prayer-glance
 cp config.example.toml ~/.config/prayer-glance/config.toml   # then edit your location
 ```
@@ -76,7 +77,9 @@ tmux-powerline: copy [`integrations/tmux-powerline/prayer_glance.sh`](integratio
 - **Prayer time arrives:** for the minute after a prayer starts, the label (and `prayer-glance next`, so tmux too) reads `Time for Asr` before the countdown moves on to the next prayer. At sunrise it reads `Fajr time has ended`.
 - **Menu:** today's times with an icon per prayer and the next one marked with `◀`. The rows only display information, so they are greyed out and not clickable, except the next prayer, which keeps the normal colour (clicking it only closes the menu). There is no Quit item; stop the tray with `pkill prayer-tray`. The icons are theme icon names (weather icons), so a theme without them shows none.
 - **Tray icon:** the mosque emoji (🕌) as drawn by Noto Color Emoji, written to `~/.cache/prayer-glance/icons/` at startup.
-- **Notifications:** at each prayer time it runs `notify-send` (best effort, silently skipped if it is missing). Set `notify = false` in the config to turn them off. Set `notify_before_minutes` (0 to 20, default 0 which is off) to also get a reminder such as `Isha in 20 minutes` that long before every prayer, including Sunrise and Duha. The label shows the same text for that minute. Restart the tray after editing the config.
+- **Notifications:** at each prayer time it runs `notify-send` (best effort, silently skipped if it is missing). Set `notify = false` in the config to turn them off. Set `notify_before_minutes` (0 to 20, default 0 which is off) to also get a reminder such as `Isha in 20 minutes` that long before every prayer, including Sunrise and Duha. The label shows the same text for that minute.
+- **Settings window:** the tray menu has a `Settings…` item that opens `prayer-settings`, a GTK4 and libadwaita window for the location, calculation method, Asr, high latitude, Duha, display mode and notifications. You can also run `prayer-settings` yourself. Changes are saved to the config as you make them, keeping any comments you wrote in the file.
+- **Live reload:** the tray watches the config file and applies a change within a second, whether it came from the settings window or a text editor, so it never needs a restart. If the file becomes invalid it keeps the previous settings and prints the error to stderr.
 - **Config:** the same `~/.config/prayer-glance/config.toml` as the command line.
 
 ```sh
@@ -118,6 +121,8 @@ The sun's position for the date gives solar noon. Fajr and Isha are the moments 
 Times are approximate. Your local masjid may use different angles or add a few minutes, so check against it.
 
 ## Development
+
+Building the whole workspace needs the GTK4 and libadwaita development files, because it includes `prayer-settings`.
 
 ```sh
 cargo test

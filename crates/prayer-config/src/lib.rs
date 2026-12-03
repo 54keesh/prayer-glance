@@ -2,10 +2,10 @@
 
 use clap::ValueEnum;
 use prayer_core::{Asr, HighLatitude, Method, Params};
-use serde::Deserialize;
-use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
-#[derive(Clone, Copy, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum MethodName {
     Mwl,
@@ -20,14 +20,14 @@ pub enum MethodName {
     Custom,
 }
 
-#[derive(Clone, Copy, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum AsrName {
     Standard,
     Hanafi,
 }
 
-#[derive(Clone, Copy, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum HighLatitudeName {
     NightMiddle,
@@ -36,7 +36,7 @@ pub enum HighLatitudeName {
 }
 
 /// What the tray label shows for the next prayer.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DisplayMode {
     /// "Asr in 01:23"
@@ -49,20 +49,21 @@ pub enum DisplayMode {
 /// The most minutes ahead of a prayer a reminder can be set for.
 pub const MAX_NOTIFY_BEFORE_MINUTES: u32 = 20;
 
-#[derive(Deserialize)]
+/// The config file as written, with every key. Missing keys take their defaults.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, rename_all = "snake_case", deny_unknown_fields)]
-struct FileConfig {
-    latitude: Option<f64>,
-    longitude: Option<f64>,
-    method: Option<MethodName>,
-    asr: Option<AsrName>,
-    high_latitude: Option<HighLatitudeName>,
-    include_duha: bool,
-    fajr_angle: Option<f64>,
-    isha_angle: Option<f64>,
-    notify: bool,
-    notify_before_minutes: u32,
-    display_mode: DisplayMode,
+pub struct FileConfig {
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub method: Option<MethodName>,
+    pub asr: Option<AsrName>,
+    pub high_latitude: Option<HighLatitudeName>,
+    pub include_duha: bool,
+    pub fajr_angle: Option<f64>,
+    pub isha_angle: Option<f64>,
+    pub notify: bool,
+    pub notify_before_minutes: u32,
+    pub display_mode: DisplayMode,
 }
 
 impl Default for FileConfig {
@@ -109,16 +110,83 @@ pub fn default_config_path() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("prayer-glance/config.toml"))
 }
 
+/// Reads the config file; a missing file gives the defaults.
+pub fn read_file_config(path: &Path) -> Result<FileConfig, String> {
+    if !path.exists() {
+        return Ok(FileConfig::default());
+    }
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    toml::from_str(&text).map_err(|e| format!("invalid config {}: {e}", path.display()))
+}
+
+fn set<T: Serialize>(doc: &mut toml_edit::DocumentMut, key: &str, value: &T) -> Result<(), String> {
+    let value = value
+        .serialize(toml_edit::ser::ValueSerializer::new())
+        .map_err(|e| format!("cannot write {key}: {e}"))?;
+    doc[key] = toml_edit::Item::Value(value);
+    Ok(())
+}
+
+/// Writes the values into the config file, keeping its comments and any other layout.
+/// Optional values that are unset are left out of the file.
+pub fn write_file_config(path: &Path, config: &FileConfig) -> Result<(), String> {
+    let existing = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
+    let mut doc: toml_edit::DocumentMut = existing
+        .parse()
+        .map_err(|e| format!("invalid config {}: {e}", path.display()))?;
+
+    if let Some(v) = &config.latitude {
+        set(&mut doc, "latitude", v)?;
+    }
+    if let Some(v) = &config.longitude {
+        set(&mut doc, "longitude", v)?;
+    }
+    if let Some(v) = &config.method {
+        set(&mut doc, "method", v)?;
+    }
+    if let Some(v) = &config.asr {
+        set(&mut doc, "asr", v)?;
+    }
+    if let Some(v) = &config.high_latitude {
+        set(&mut doc, "high_latitude", v)?;
+    }
+    set(&mut doc, "include_duha", &config.include_duha)?;
+    if let Some(v) = &config.fajr_angle {
+        set(&mut doc, "fajr_angle", v)?;
+    }
+    if let Some(v) = &config.isha_angle {
+        set(&mut doc, "isha_angle", v)?;
+    }
+    set(&mut doc, "notify", &config.notify)?;
+    set(
+        &mut doc,
+        "notify_before_minutes",
+        &config.notify_before_minutes,
+    )?;
+    set(&mut doc, "display_mode", &config.display_mode)?;
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    // Write beside the file and rename, so a reader never sees a half-written config.
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, doc.to_string())
+        .map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("cannot replace {}: {e}", path.display()))
+}
+
 /// Loads the config file (if present) and applies the overrides on top.
 pub fn load(config: Option<PathBuf>, overrides: &Overrides) -> Result<Settings, String> {
     let path = config.or_else(default_config_path);
-    let file: FileConfig = match &path {
-        Some(p) if p.exists() => {
-            let text = std::fs::read_to_string(p)
-                .map_err(|e| format!("cannot read {}: {e}", p.display()))?;
-            toml::from_str(&text).map_err(|e| format!("invalid config {}: {e}", p.display()))?
-        }
-        _ => FileConfig::default(),
+    let file = match &path {
+        Some(p) => read_file_config(p)?,
+        None => FileConfig::default(),
     };
 
     let latitude = overrides.latitude.or(file.latitude);
@@ -185,4 +253,64 @@ pub fn load(config: Option<PathBuf>, overrides: &Overrides) -> Result<Settings, 
         notify_before_minutes: file.notify_before_minutes,
         display_mode: file.display_mode,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_config(name: &str, text: Option<&str>) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("prayer-config-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        if let Some(text) = text {
+            std::fs::write(&path, text).unwrap();
+        }
+        path
+    }
+
+    #[test]
+    fn writing_keeps_comments_and_updates_values() {
+        let path = temp_config(
+            "comments",
+            Some("# my location\nlatitude = 31.5\nlongitude = 74.3\n# reminder\nnotify_before_minutes = 5\n"),
+        );
+        let mut config = read_file_config(&path).unwrap();
+        config.notify_before_minutes = 15;
+        write_file_config(&path, &config).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("# my location"));
+        assert!(text.contains("# reminder"));
+        assert!(text.contains("notify_before_minutes = 15"));
+        assert!(!text.contains("notify_before_minutes = 5"));
+    }
+
+    #[test]
+    fn a_written_config_reads_back_the_same() {
+        let path = temp_config("roundtrip", None);
+        let config = FileConfig {
+            latitude: Some(31.5204),
+            longitude: Some(74.3587),
+            method: Some(MethodName::Custom),
+            asr: Some(AsrName::Hanafi),
+            high_latitude: Some(HighLatitudeName::Angle),
+            include_duha: true,
+            fajr_angle: Some(18.5),
+            isha_angle: Some(17.0),
+            notify: false,
+            notify_before_minutes: 12,
+            display_mode: DisplayMode::Time,
+        };
+        write_file_config(&path, &config).unwrap();
+        assert_eq!(read_file_config(&path).unwrap(), config);
+        assert!(load(Some(path), &Overrides::default()).is_ok());
+    }
+
+    #[test]
+    fn a_missing_file_reads_as_the_defaults() {
+        let path = temp_config("missing", None);
+        assert_eq!(read_file_config(&path).unwrap(), FileConfig::default());
+    }
 }
