@@ -66,6 +66,13 @@ pub struct FileConfig {
     pub display_mode: DisplayMode,
 }
 
+impl FileConfig {
+    /// Whether both a latitude and a longitude are set.
+    pub fn has_location(&self) -> bool {
+        self.latitude.is_some() && self.longitude.is_some()
+    }
+}
+
 impl Default for FileConfig {
     fn default() -> Self {
         Self {
@@ -108,6 +115,14 @@ pub struct Settings {
 
 pub fn default_config_path() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("prayer-glance/config.toml"))
+}
+
+/// Whether the default config file has a location yet. A missing file counts as not set.
+pub fn location_is_set() -> Result<bool, String> {
+    match default_config_path() {
+        Some(path) => read_file_config(&path).map(|config| config.has_location()),
+        None => Ok(false),
+    }
 }
 
 /// Reads the config file; a missing file gives the defaults.
@@ -306,6 +321,16 @@ mod tests {
         write_file_config(&path, &config).unwrap();
         assert_eq!(read_file_config(&path).unwrap(), config);
         assert!(load(Some(path), &Overrides::default()).is_ok());
+    }
+
+    #[test]
+    fn a_location_needs_both_coordinates() {
+        let mut config = FileConfig::default();
+        assert!(!config.has_location());
+        config.latitude = Some(10.0);
+        assert!(!config.has_location());
+        config.longitude = Some(20.0);
+        assert!(config.has_location());
     }
 
     #[test]
