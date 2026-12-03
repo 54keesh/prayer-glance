@@ -120,7 +120,7 @@ impl ksni::Tray for PrayerTray {
                         "{}   {}{}",
                         r.time,
                         r.name,
-                        if r.is_next { "   ◀" } else { "" }
+                        if r.is_next { "   🟢" } else { "" }
                     ),
                     icon_name: icon_for(r.prayer).into(),
                     enabled: r.is_next,
