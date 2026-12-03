@@ -1,7 +1,7 @@
 use chrono::{DateTime, Local, Utc};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use prayer_core::{calculate, next_prayer, Asr, HighLatitude, Method, Params};
-use serde::Deserialize;
+use prayer_config::{AsrName, HighLatitudeName, MethodName, Overrides};
+use prayer_core::{calculate, next_prayer};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -12,7 +12,7 @@ struct Cli {
     #[arg(long, global = true)]
     config: Option<PathBuf>,
     #[command(flatten)]
-    overrides: Overrides,
+    overrides: Flags,
     #[command(subcommand)]
     command: Command,
 }
@@ -36,8 +36,8 @@ enum Style {
     Time,
 }
 
-#[derive(Args, Default)]
-struct Overrides {
+#[derive(Args)]
+struct Flags {
     #[arg(long, global = true, allow_negative_numbers = true)]
     latitude: Option<f64>,
     #[arg(long, global = true, allow_negative_numbers = true)]
@@ -53,124 +53,17 @@ struct Overrides {
     duha: bool,
 }
 
-#[derive(Clone, Copy, Deserialize, ValueEnum)]
-#[serde(rename_all = "kebab-case")]
-enum MethodName {
-    Mwl,
-    Egypt,
-    France,
-    Isna,
-    Karachi,
-    Turkey,
-    Makkah,
-    Malaysia,
-    Russia,
-    Custom,
-}
-
-#[derive(Clone, Copy, Deserialize, ValueEnum)]
-#[serde(rename_all = "kebab-case")]
-enum AsrName {
-    Standard,
-    Hanafi,
-}
-
-#[derive(Clone, Copy, Deserialize, ValueEnum)]
-#[serde(rename_all = "kebab-case")]
-enum HighLatitudeName {
-    NightMiddle,
-    NightSeventh,
-    Angle,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default, rename_all = "snake_case", deny_unknown_fields)]
-struct FileConfig {
-    latitude: Option<f64>,
-    longitude: Option<f64>,
-    method: Option<MethodName>,
-    asr: Option<AsrName>,
-    high_latitude: Option<HighLatitudeName>,
-    include_duha: bool,
-    fajr_angle: Option<f64>,
-    isha_angle: Option<f64>,
-}
-
-struct Settings {
-    params: Params,
-    include_duha: bool,
-}
-
-fn load_settings(cli: &Cli) -> Result<Settings, String> {
-    let path = cli
-        .config
-        .clone()
-        .or_else(|| dirs::config_dir().map(|d| d.join("prayer-glance/config.toml")));
-    let file: FileConfig = match &path {
-        Some(p) if p.exists() => {
-            let text = std::fs::read_to_string(p)
-                .map_err(|e| format!("cannot read {}: {e}", p.display()))?;
-            toml::from_str(&text).map_err(|e| format!("invalid config {}: {e}", p.display()))?
+impl From<&Flags> for Overrides {
+    fn from(f: &Flags) -> Self {
+        Overrides {
+            latitude: f.latitude,
+            longitude: f.longitude,
+            method: f.method,
+            asr: f.asr,
+            high_latitude: f.high_latitude,
+            duha: f.duha,
         }
-        _ => FileConfig::default(),
-    };
-    let o = &cli.overrides;
-
-    let latitude = o.latitude.or(file.latitude);
-    let longitude = o.longitude.or(file.longitude);
-    let (Some(latitude), Some(longitude)) = (latitude, longitude) else {
-        let hint = path
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "a config file".into());
-        return Err(format!("location not set: add latitude and longitude to {hint} or pass --latitude and --longitude"));
-    };
-    if !(-90.0..=90.0).contains(&latitude) || !(-180.0..=180.0).contains(&longitude) {
-        return Err("latitude must be within -90..90 and longitude within -180..180".into());
     }
-
-    let method = match o.method.or(file.method).unwrap_or(MethodName::Mwl) {
-        MethodName::Mwl => Method::MuslimWorldLeague,
-        MethodName::Egypt => Method::Egypt,
-        MethodName::France => Method::France,
-        MethodName::Isna => Method::Isna,
-        MethodName::Karachi => Method::Karachi,
-        MethodName::Turkey => Method::Turkey,
-        MethodName::Makkah => Method::Makkah,
-        MethodName::Malaysia => Method::Malaysia,
-        MethodName::Russia => Method::Russia,
-        MethodName::Custom => match (file.fajr_angle, file.isha_angle) {
-            (Some(fajr), Some(isha)) => Method::Custom { fajr, isha },
-            _ => {
-                return Err(
-                    "method \"custom\" needs fajr_angle and isha_angle in the config file".into(),
-                )
-            }
-        },
-    };
-    let asr = match o.asr.or(file.asr).unwrap_or(AsrName::Standard) {
-        AsrName::Standard => Asr::Standard,
-        AsrName::Hanafi => Asr::Hanafi,
-    };
-    let high_latitude = match o
-        .high_latitude
-        .or(file.high_latitude)
-        .unwrap_or(HighLatitudeName::NightMiddle)
-    {
-        HighLatitudeName::NightMiddle => HighLatitude::NightMiddle,
-        HighLatitudeName::NightSeventh => HighLatitude::NightSeventh,
-        HighLatitudeName::Angle => HighLatitude::AngleBased,
-    };
-
-    Ok(Settings {
-        params: Params {
-            latitude,
-            longitude,
-            method,
-            asr,
-            high_latitude,
-        },
-        include_duha: o.duha || file.include_duha,
-    })
 }
 
 fn clock(t: DateTime<Utc>) -> String {
@@ -178,7 +71,7 @@ fn clock(t: DateTime<Utc>) -> String {
 }
 
 fn run(cli: &Cli) -> Result<(), String> {
-    let settings = load_settings(cli)?;
+    let settings = prayer_config::load(cli.config.clone(), &(&cli.overrides).into())?;
     let now = Local::now();
 
     match &cli.command {

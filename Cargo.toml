@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/prayer-core", "crates/prayer-glance"]
+members = ["crates/prayer-core", "crates/prayer-config", "crates/prayer-glance", "crates/prayer-tray"]
 
 [workspace.package]
 version = "0.1.0"

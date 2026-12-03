@@ -23,14 +23,15 @@ Sunrise is listed because it is when Fajr ends.
 | `prayer-core`: calculation library | Working, tested against reference times |
 | `prayer-glance`: command line | Working |
 | tmux and tmux-powerline | Working (see below) |
-| System tray app | In progress |
+| `prayer-tray`: system tray app (Linux) | Working: registers, publishes the countdown, tooltip, menu and notifications |
 
 ## Build and install
 
-Needs Rust 1.83 or newer.
+Needs Rust 1.87 or newer.
 
 ```sh
 cargo install --path crates/prayer-glance
+cargo install --path crates/prayer-tray    # optional tray app
 mkdir -p ~/.config/prayer-glance
 cp config.example.toml ~/.config/prayer-glance/config.toml   # then edit your location
 ```
@@ -55,6 +56,20 @@ set -g status-right '#(prayer-glance next) | %H:%M'
 ```
 
 tmux-powerline: copy [`integrations/tmux-powerline/prayer_glance.sh`](integrations/tmux-powerline/prayer_glance.sh) into its `segments/` folder and add `prayer_glance` to a theme. I have only run the segment on its own, not inside tmux-powerline.
+
+## Tray app
+
+`prayer-tray` shows the next prayer in your system tray and refreshes every minute. It uses the StatusNotifierItem protocol, so it works on KDE Plasma, XFCE and other desktops that support it. On GNOME you need the AppIndicator extension (Ubuntu ships it as `ubuntu-appindicators`).
+
+- **Countdown text:** it publishes `Asr in 01:23` as the title, the tooltip and the Ayatana label. Hosts built on AppIndicator can show the label next to the icon. Other hosts show it in the tooltip, and the menu lists today's times.
+- **Notifications:** at each prayer time it runs `notify-send` (best effort, silently skipped if it is missing).
+- **Config:** the same `~/.config/prayer-glance/config.toml` as the command line.
+
+```sh
+prayer-tray
+```
+
+I have confirmed that it registers with the tray watcher and publishes the label, title and tooltip over D-Bus. I have not yet confirmed how each desktop draws the label.
 
 ## How it is calculated
 
