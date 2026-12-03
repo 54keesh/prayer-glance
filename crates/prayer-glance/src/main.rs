@@ -1,7 +1,7 @@
 use chrono::{DateTime, Local, Utc};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use prayer_config::{AsrName, HighLatitudeName, MethodName, Overrides};
-use prayer_core::{calculate, just_started, next_prayer};
+use prayer_core::{calculate, countdown_label, just_started, next_prayer};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -88,14 +88,8 @@ fn run(cli: &Cli) -> Result<(), String> {
                         println!("{}", started.announcement());
                         return Ok(());
                     }
-                    let seconds = (time - now.with_timezone(&Utc)).num_seconds().max(0);
-                    let minutes = (seconds + 59) / 60;
-                    println!(
-                        "{} in {:02}:{:02}",
-                        prayer.name(),
-                        minutes / 60,
-                        minutes % 60
-                    );
+                    let seconds = (time - now.with_timezone(&Utc)).num_seconds();
+                    println!("{}", countdown_label(prayer, seconds));
                 }
             }
         }

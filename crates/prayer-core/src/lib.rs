@@ -364,6 +364,17 @@ pub fn next_prayer<Tz: TimeZone>(
     Ok((Prayer::Fajr, tomorrow.fajr))
 }
 
+/// Countdown text such as "Isha in 00:20". Partial minutes round up, so 19m01s reads 00:20.
+pub fn countdown_label(prayer: Prayer, seconds_left: i64) -> String {
+    let minutes = (seconds_left.max(0) + 59) / 60;
+    format!(
+        "{} in {:02}:{:02}",
+        prayer.name(),
+        minutes / 60,
+        minutes % 60
+    )
+}
+
 /// The prayer whose time arrived within the last minute, if any.
 ///
 /// Used to announce "Time for Asr" for the minute after it starts, before the countdown moves on.
@@ -458,6 +469,26 @@ mod tests {
         let duha = pkt().with_ymd_and_hms(2026, 12, 2, 7, 0, 10).unwrap();
         assert_eq!(just_started(duha, &p, false).unwrap(), None);
         assert_eq!(just_started(duha, &p, true).unwrap(), Some(Prayer::Duha));
+    }
+
+    #[test]
+    fn countdown_rounds_partial_minutes_up() {
+        let label = |s| countdown_label(Prayer::Isha, s);
+        assert_eq!(label(20 * 60), "Isha in 00:20");
+        assert_eq!(label(19 * 60 + 1), "Isha in 00:20");
+        assert_eq!(label(19 * 60), "Isha in 00:19");
+        assert_eq!(label(59), "Isha in 00:01");
+        assert_eq!(label(1), "Isha in 00:01");
+    }
+
+    #[test]
+    fn countdown_crosses_the_hour_and_never_goes_negative() {
+        let label = |s| countdown_label(Prayer::Fajr, s);
+        assert_eq!(label(60 * 60), "Fajr in 01:00");
+        assert_eq!(label(65 * 60), "Fajr in 01:05");
+        assert_eq!(label(60 * 60 + 1), "Fajr in 01:01");
+        assert_eq!(label(0), "Fajr in 00:00");
+        assert_eq!(label(-30), "Fajr in 00:00");
     }
 
     #[test]

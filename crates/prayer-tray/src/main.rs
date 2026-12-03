@@ -1,7 +1,7 @@
 use chrono::{DateTime, Local, Utc};
 use ksni::blocking::TrayMethods;
 use prayer_config::{load, Overrides, Settings};
-use prayer_core::{calculate, just_started, next_prayer, Prayer};
+use prayer_core::{calculate, countdown_label, just_started, next_prayer, Prayer};
 use std::fs::{File, TryLockError};
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
@@ -146,16 +146,7 @@ fn snapshot(settings: &Settings, now: DateTime<Local>) -> Result<Snapshot, Strin
         .map_err(|e| e.to_string())?
     {
         Some(started) => started.announcement(),
-        None => {
-            let seconds = (next.1 - now.with_timezone(&Utc)).num_seconds().max(0);
-            let minutes = (seconds + 59) / 60;
-            format!(
-                "{} in {:02}:{:02}",
-                next.0.name(),
-                minutes / 60,
-                minutes % 60
-            )
-        }
+        None => countdown_label(next.0, (next.1 - now.with_timezone(&Utc)).num_seconds()),
     };
 
     let rows = today
