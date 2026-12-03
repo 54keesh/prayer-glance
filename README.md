@@ -122,11 +122,11 @@ Times are approximate. Your local masjid may use different angles or add a few m
 
 ## Development
 
-Building the whole workspace needs the GTK4 and libadwaita development files, because it includes `prayer-settings`.
+Plain `cargo build` and `cargo test` skip `prayer-settings`, so they work without GTK. Add `--workspace` to include it, which needs the GTK4 and libadwaita development files.
 
 ```sh
-cargo test
-cargo clippy --all-targets -- -D warnings
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 ## Credits
