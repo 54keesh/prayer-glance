@@ -27,11 +27,13 @@ Sunrise is listed because it is when Fajr ends.
 
 ## Install on Ubuntu
 
-Install the `.deb` package, which puts all three programs in `/usr/bin`, adds "Prayer Glance" to the app grid and pulls in what it needs. It needs Ubuntu 22.04 or newer, on amd64:
+Download the `.deb` package from the [releases page](https://github.com/54keesh/prayer-glance/releases) and install it. It puts all three programs in `/usr/bin`, adds "Prayer Glance" to the app grid and pulls in what it needs. It needs Ubuntu 22.04 or newer, on amd64:
 
 ```sh
 sudo apt install ./prayer-glance_0.1.0-1_amd64.deb
 ```
+
+To check the download first, put `SHA256SUMS` next to the `.deb` and run `sha256sum -c SHA256SUMS`.
 
 Then open **Prayer Glance** from the app grid. On a first run it opens the settings window so you can pick your city, and the **Start at login** switch there turns on autostart. Afterwards the settings are in the tray menu, under `Settings…`. Nothing needs to be built or edited by hand.
 
