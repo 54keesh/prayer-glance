@@ -104,6 +104,7 @@ pub struct Overrides {
     pub duha: bool,
 }
 
+#[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub params: Params,
     pub include_duha: bool,

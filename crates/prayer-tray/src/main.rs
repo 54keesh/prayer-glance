@@ -1,23 +1,13 @@
-use chrono::{DateTime, Datelike, Local, Utc};
+use chrono::{Datelike, Local};
 use ksni::blocking::TrayMethods;
-use prayer_config::{
-    autostart, default_config_path, load, location_is_set, DisplayMode, Overrides, Settings,
-};
-use prayer_core::{
-    calculate, countdown_label, just_started, minutes_left, next_prayer, reminder_text, Prayer,
-};
+use prayer_config::{autostart, default_config_path};
+use prayer_core::Prayer;
+use prayer_engine::{ConfigWatcher, Engine, Row};
 use std::fs::{File, TryLockError};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::thread;
-use std::time::{Duration, SystemTime};
-
-struct Row {
-    prayer: Prayer,
-    name: &'static str,
-    time: String,
-    is_next: bool,
-}
+use std::time::Duration;
 
 /// Icon theme names, so no image files are bundled. A theme without them shows no icon.
 fn icon_for(prayer: Prayer) -> &'static str {
@@ -147,68 +137,6 @@ impl ksni::Tray for PrayerTray {
     }
 }
 
-struct Snapshot {
-    label: String,
-    rows: Vec<Row>,
-    next: (Prayer, DateTime<Utc>),
-    /// Set during the minute the reminder is due, with the text to send.
-    reminder: Option<String>,
-}
-
-fn snapshot(settings: &Settings, now: DateTime<Local>) -> Result<Snapshot, String> {
-    let next =
-        next_prayer(now, &settings.params, settings.include_duha).map_err(|e| e.to_string())?;
-    let today = calculate(now.date_naive(), &settings.params).map_err(|e| e.to_string())?;
-
-    // For the minute after a prayer starts, say so before the countdown moves on.
-    let started =
-        just_started(now, &settings.params, settings.include_duha).map_err(|e| e.to_string())?;
-    let seconds = (next.1 - now.with_timezone(&Utc)).num_seconds();
-    // Dhuhr is Jumaah on Fridays, judged by the local day of the prayer in question.
-    let next_weekday = next.1.with_timezone(&Local).weekday();
-    let reminder = match started {
-        None if settings.notify_before_minutes > 0
-            && minutes_left(seconds) == i64::from(settings.notify_before_minutes) =>
-        {
-            Some(reminder_text(
-                next.0,
-                next_weekday,
-                i64::from(settings.notify_before_minutes),
-            ))
-        }
-        _ => None,
-    };
-    let label = match (&started, &reminder) {
-        (Some(prayer), _) => prayer.announcement(now.weekday()),
-        (None, Some(text)) => text.clone(),
-        (None, None) => match settings.display_mode {
-            DisplayMode::Countdown => countdown_label(next.0, next_weekday, seconds),
-            DisplayMode::Time => format!(
-                "{}: {}",
-                next.0.name_on(next_weekday),
-                next.1.with_timezone(&Local).format("%H:%M")
-            ),
-        },
-    };
-
-    let rows = today
-        .entries(settings.include_duha)
-        .into_iter()
-        .map(|(prayer, time)| Row {
-            prayer,
-            name: prayer.name_on(now.weekday()),
-            time: time.with_timezone(&Local).format("%H:%M").to_string(),
-            is_next: prayer == next.0,
-        })
-        .collect();
-    Ok(Snapshot {
-        label,
-        rows,
-        next,
-        reminder,
-    })
-}
-
 fn notify(body: &str) -> Result<(), String> {
     let icon = icon_dir()
         .map(|dir| dir.join(format!("{ICON_NAME}.png")))
@@ -273,10 +201,6 @@ fn autostart(action: Option<&str>) -> Result<(), String> {
 }
 
 const USAGE: &str = "usage: prayer-tray [autostart enable|disable|status | notify-test]\n\nWith no arguments, runs the tray app.";
-
-fn modified(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).ok()?.modified().ok()
-}
 
 /// Starts the settings window, which sits next to this program when both were installed together.
 fn open_settings() {
@@ -344,36 +268,28 @@ fn run_tray() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // On a first run there is no location yet. Rather than quit with nothing on screen, show a
-    // prompt, open the settings window and start working once a location is saved.
-    let waiting_for_location = matches!(location_is_set(), Ok(false));
-    let mut settings: Option<Settings> = None;
-    let mut pending: Option<(Prayer, DateTime<Utc>)> = None;
-    let (label, rows) = if waiting_for_location {
-        ("Set your location".to_string(), Vec::new())
-    } else {
-        let loaded = match load(None, &Overrides::default()) {
-            Ok(s) => s,
-            Err(message) => {
-                eprintln!("prayer-tray: {message}");
-                return ExitCode::FAILURE;
-            }
-        };
-        let first = match snapshot(&loaded, Local::now()) {
-            Ok(s) => s,
-            Err(message) => {
-                eprintln!("prayer-tray: {message}");
-                return ExitCode::FAILURE;
-            }
-        };
-        settings = Some(loaded);
-        pending = Some(first.next);
-        (first.label, first.rows)
+    // On a first run there is no location yet. Rather than quit with nothing on screen, the engine
+    // shows a prompt, we open the settings window, and it starts working once a location is saved.
+    let mut watcher = ConfigWatcher::new(default_config_path());
+    let initial = match watcher.initial() {
+        Ok(settings) => settings,
+        Err(message) => {
+            eprintln!("prayer-tray: {message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let waiting_for_location = initial.is_none();
+    let (mut engine, view) = match Engine::start(initial, Local::now()) {
+        Ok(started) => started,
+        Err(message) => {
+            eprintln!("prayer-tray: {message}");
+            return ExitCode::FAILURE;
+        }
     };
 
     let handle = match (PrayerTray {
-        label,
-        rows,
+        label: view.label,
+        rows: view.rows,
         icon_dir: install_icon(),
     })
     .spawn()
@@ -389,70 +305,23 @@ fn run_tray() -> ExitCode {
         open_settings();
     }
 
-    // The prayer time a reminder was last sent for, so it goes out once even after a suspend.
-    let mut reminded: Option<DateTime<Utc>> = None;
-    let config_path = default_config_path();
-    let mut config_stamp = config_path.as_deref().and_then(modified);
-    let mut last_minute = Local::now().timestamp() / 60;
     loop {
-        // Wake every second so a saved config shows up at once; the per-minute work waits for
-        // the minute to change.
+        // Wake every second so a saved config shows up at once; the engine waits for the minute
+        // to change before doing the per-minute work.
         thread::sleep(Duration::from_secs(1));
-        let now = Local::now();
-        let stamp = config_path.as_deref().and_then(modified);
-        let config_changed = stamp != config_stamp;
-        let minute = now.timestamp() / 60;
-        let new_minute = minute != last_minute;
-        if !config_changed && !new_minute {
-            continue;
+        let update = engine.tick(Local::now(), watcher.poll());
+        for message in &update.messages {
+            eprintln!("prayer-tray: {message}");
         }
-
-        if config_changed {
-            config_stamp = stamp;
-            match load(None, &Overrides::default()) {
-                Ok(s) => settings = Some(s),
-                Err(message) if settings.is_some() => {
-                    eprintln!("prayer-tray: keeping the old settings: {message}")
-                }
-                // Still waiting for a first location. Saving the latitude before the longitude
-                // is expected, so only report a location that is set but unusable.
-                Err(message) => {
-                    if matches!(location_is_set(), Ok(true)) {
-                        eprintln!("prayer-tray: {message}");
-                    }
-                }
-            }
+        for text in &update.notifications {
+            // Best effort: a missing notify-send must not stop the tray.
+            let _ = notify(text);
         }
-        if new_minute {
-            last_minute = minute;
-        }
-        let Some(current) = settings.as_ref() else {
-            continue;
-        };
-        if new_minute && current.notify {
-            if let Some((prayer, at)) = pending {
-                // Best effort: a missing notify-send must not stop the tray.
-                if now.with_timezone(&Utc) >= at {
-                    let weekday = at.with_timezone(&Local).weekday();
-                    let _ = notify(&prayer.announcement(weekday));
-                }
-            }
-        }
-        match snapshot(current, now) {
-            Ok(s) => {
-                if let Some(text) = &s.reminder {
-                    if current.notify && reminded != Some(s.next.1) {
-                        let _ = notify(text);
-                    }
-                    reminded = Some(s.next.1);
-                }
-                pending = Some(s.next);
-                handle.update(|tray| {
-                    tray.label = s.label;
-                    tray.rows = s.rows;
-                });
-            }
-            Err(message) => eprintln!("prayer-tray: {message}"),
+        if let Some(view) = update.view {
+            handle.update(|tray| {
+                tray.label = view.label;
+                tray.rows = view.rows;
+            });
         }
     }
 }

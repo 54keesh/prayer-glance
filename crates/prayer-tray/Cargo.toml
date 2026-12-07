@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 prayer-core = { path = "../prayer-core" }
+prayer-engine = { path = "../prayer-engine" }
 prayer-config = { path = "../prayer-config" }
 chrono.workspace = true
 dirs = "5"

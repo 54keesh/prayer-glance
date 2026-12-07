@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/prayer-core", "crates/prayer-config", "crates/prayer-glance", "crates/prayer-tray", "crates/prayer-settings"]
+members = ["crates/prayer-core", "crates/prayer-config", "crates/prayer-glance", "crates/prayer-engine", "crates/prayer-tray", "crates/prayer-settings"]
 # The settings window needs the GTK4 development files, so plain cargo commands skip it.
-default-members = ["crates/prayer-core", "crates/prayer-config", "crates/prayer-glance", "crates/prayer-tray"]
+default-members = ["crates/prayer-core", "crates/prayer-config", "crates/prayer-glance", "crates/prayer-engine", "crates/prayer-tray"]
 
 [workspace.package]
 version = "0.1.0"

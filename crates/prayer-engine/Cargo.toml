@@ -1,0 +1,12 @@
+[package]
+name = "prayer-engine"
+description = "What the tray should show and send, with no drawing code"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+prayer-core = { path = "../prayer-core" }
+prayer-config = { path = "../prayer-config" }
+chrono.workspace = true

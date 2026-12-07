@@ -985,6 +985,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "prayer-engine"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "prayer-config",
+ "prayer-core",
+]
+
+[[package]]
 name = "prayer-glance"
 version = "0.1.0"
 dependencies = [
@@ -1014,6 +1023,7 @@ dependencies = [
  "ksni",
  "prayer-config",
  "prayer-core",
+ "prayer-engine",
 ]
 
 [[package]]
