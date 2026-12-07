@@ -1,0 +1,64 @@
+name: Desktop builds (Windows and macOS)
+
+# Builds the Tauri app in crates/prayer-desktop for Windows and macOS and uploads the installers as
+# downloads on the run page. Run it by hand from the Actions tab, or push to the cross-platform
+# branch. The builds are not signed, so Windows and macOS will warn when you open them.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [cross-platform]
+    paths:
+      - "crates/prayer-desktop/**"
+      - "crates/prayer-engine/**"
+      - "crates/prayer-config/**"
+      - "crates/prayer-core/**"
+      - "crates/prayer-geocode/**"
+      - ".github/workflows/desktop.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            args: ""
+            targets: ""
+            bundle: crates/prayer-desktop/target/release/bundle
+          - name: macos
+            os: macos-latest
+            # One universal app that runs on both Apple Silicon and Intel Macs.
+            args: "--target universal-apple-darwin"
+            targets: "aarch64-apple-darwin,x86_64-apple-darwin"
+            bundle: crates/prayer-desktop/target/universal-apple-darwin/release/bundle
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/prayer-desktop
+
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Build
+        working-directory: crates/prayer-desktop
+        run: cargo tauri build ${{ matrix.args }}
+
+      - name: Upload the installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: prayer-glance-${{ matrix.name }}
+          path: ${{ matrix.bundle }}/**
+          if-no-files-found: error
