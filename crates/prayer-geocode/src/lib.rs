@@ -1,11 +1,12 @@
-//! City search through the Open-Meteo geocoding API, fetched with `curl`.
+//! City search through the Open-Meteo geocoding API, fetched with `curl`. Shared by both settings
+//! windows (GTK on Linux, the Tauri app on Windows and macOS).
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::process::Command;
 
 const ENDPOINT: &str = "https://geocoding-api.open-meteo.com/v1/search";
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Place {
     /// For example "Paris, Île-de-France Region, France".
     pub label: String,

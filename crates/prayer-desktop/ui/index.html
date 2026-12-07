@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prayer Glance Settings</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.35 system-ui, -apple-system, "Segoe UI", "Ubuntu", "Cantarell", sans-serif; }
+  body { margin: 0; padding: 14px 16px 20px; background: Canvas; color: CanvasText; }
+  h2 { font-size: 13px; margin: 16px 2px 6px; font-weight: 600; }
+  h2:first-child { margin-top: 0; }
+  .card { border: 1px solid color-mix(in srgb, CanvasText 14%, transparent); border-radius: 10px;
+          background: color-mix(in srgb, CanvasText 4%, transparent); overflow: hidden; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px;
+         border-top: 1px solid color-mix(in srgb, CanvasText 10%, transparent); min-height: 24px; }
+  .row:first-child { border-top: 0; }
+  .row small { display: block; opacity: .6; font-size: 12px; }
+  .row.hidden { display: none; }
+  input[type=number], input[type=text], select { font: inherit; }
+  input[type=number] { width: 96px; }
+  input[type=text] { width: 140px; }
+  .hint { padding: 6px 12px 8px; opacity: .6; font-size: 12px; }
+  .results { padding: 4px 6px 8px; }
+  .results button { display: block; width: 100%; text-align: left; margin: 2px 0; font: inherit; }
+  #status { min-height: 18px; margin: 10px 2px 0; opacity: .7; font-size: 12px; }
+  input[disabled] { opacity: .5; }
+</style>
+</head>
+<body>
+<h2>Location</h2>
+<div class="card">
+  <div class="row"><div>Find your city<small>Only the text you type is sent</small></div>
+    <div><input id="q" type="text" placeholder="City name"> <button id="search">Search</button></div></div>
+  <div id="results" class="results" hidden></div>
+  <div class="row"><div>Latitude<small>Degrees, north is positive</small></div><input id="lat" type="number" step="0.0001" min="-90" max="90"></div>
+  <div class="row"><div>Longitude<small>Degrees, east is positive</small></div><input id="lon" type="number" step="0.0001" min="-180" max="180"></div>
+</div>
+
+<h2>Calculation</h2>
+<div class="card">
+  <div class="row"><div>Preset methods</div>
+    <select id="method">
+      <option value="mwl">Muslim World League</option><option value="egypt">Egypt (Survey Authority)</option>
+      <option value="france">France (UOIF)</option><option value="isna">North America (ISNA)</option>
+      <option value="karachi">Karachi, Islamic Sciences</option><option value="turkey">Turkey (Diyanet)</option>
+      <option value="makkah">Makkah (Umm al-Qura)</option><option value="malaysia">Malaysia (JAKIM)</option>
+      <option value="russia">Russia</option><option value="custom">Custom angles</option>
+    </select></div>
+  <div class="row hidden" id="fajr-row"><div>Fajr angle<small>Degrees below the horizon</small></div><input id="fajr" type="number" step="0.5" min="0" max="30"></div>
+  <div class="row hidden" id="isha-row"><div>Isha angle<small>Degrees below the horizon</small></div><input id="isha" type="number" step="0.5" min="0" max="30"></div>
+  <div class="row"><div>Asr shadow method</div>
+    <select id="asr"><option value="standard">Standard (Shafi, Maliki, Hanbali)</option><option value="hanafi">Hanafi</option></select></div>
+  <div class="row"><div>High latitude adjustment<small>Only matters far from the equator</small></div>
+    <select id="high"><option value="night-middle">Middle of the night</option><option value="night-seventh">Seventh of the night</option><option value="angle">Angle based</option></select></div>
+  <div class="row"><div>Include sunnah prayers<small>Adds Duha, 15 minutes after sunrise</small></div><input id="duha" type="checkbox"></div>
+</div>
+
+<h2>Display</h2>
+<div class="card">
+  <div class="row"><div>Display mode<small>Next prayer as a countdown or a time</small></div>
+    <select id="mode"><option value="countdown">Countdown</option><option value="time">Time</option></select></div>
+</div>
+
+<h2>Notifications</h2>
+<div class="card">
+  <div class="row"><div>Send notifications</div><input id="notify" type="checkbox"></div>
+  <div class="row"><div>Minutes to notify before prayer<small>0 turns the reminder off</small></div><input id="minutes" type="number" min="0" max="20" step="1"></div>
+</div>
+
+<h2>Startup</h2>
+<div class="card">
+  <div class="row"><div>Start at login<small>Show the next prayer in the tray after you log in</small></div><input id="login" type="checkbox"></div>
+</div>
+
+<div id="status"></div>
+
+<script>
+  const { invoke } = window.__TAURI__.core;
+  const $ = (id) => document.getElementById(id);
+  let loaded = null;
+
+  const num = (el) => (el.value === "" ? null : Number(el.value));
+
+  function fill(c) {
+    $("lat").value = c.latitude ?? "";
+    $("lon").value = c.longitude ?? "";
+    $("method").value = c.method ?? "mwl";
+    $("fajr").value = c.fajr_angle ?? 18;
+    $("isha").value = c.isha_angle ?? 17;
+    $("asr").value = c.asr ?? "standard";
+    $("high").value = c.high_latitude ?? "night-middle";
+    $("duha").checked = c.include_duha;
+    $("mode").value = c.display_mode;
+    $("notify").checked = c.notify;
+    $("minutes").value = c.notify_before_minutes;
+    refresh();
+  }
+
+  function refresh() {
+    const custom = $("method").value === "custom";
+    $("fajr-row").classList.toggle("hidden", !custom);
+    $("isha-row").classList.toggle("hidden", !custom);
+    $("minutes").disabled = !$("notify").checked;
+  }
+
+  function collect() {
+    const custom = $("method").value === "custom";
+    return {
+      latitude: num($("lat")), longitude: num($("lon")),
+      method: $("method").value, asr: $("asr").value, high_latitude: $("high").value,
+      include_duha: $("duha").checked,
+      fajr_angle: custom ? num($("fajr")) : loaded.fajr_angle,
+      isha_angle: custom ? num($("isha")) : loaded.isha_angle,
+      notify: $("notify").checked,
+      notify_before_minutes: Math.max(0, Math.min(20, parseInt($("minutes").value || "0", 10))),
+      display_mode: $("mode").value,
+    };
+  }
+
+  async function save() {
+    refresh();
+    try { await invoke("save_config", { config: collect() }); $("status").textContent = ""; }
+    catch (e) { $("status").textContent = String(e); }
+  }
+
+  async function search() {
+    const q = $("q").value.trim();
+    if (!q) return;
+    $("status").textContent = "Searching…";
+    try {
+      const places = await invoke("search_city", { query: q });
+      const box = $("results");
+      box.innerHTML = "";
+      if (!places.length) { $("status").textContent = "No place found with that name"; box.hidden = true; return; }
+      $("status").textContent = "";
+      for (const p of places) {
+        const b = document.createElement("button");
+        b.textContent = `${p.label}  (${p.latitude.toFixed(4)}, ${p.longitude.toFixed(4)})`;
+        b.onclick = () => {
+          $("lat").value = p.latitude; $("lon").value = p.longitude;
+          box.hidden = true; $("status").textContent = "Location set to " + p.label; save();
+        };
+        box.appendChild(b);
+      }
+      box.hidden = false;
+    } catch (e) { $("status").textContent = String(e); }
+  }
+
+  (async () => {
+    loaded = await invoke("get_config");
+    fill(loaded);
+    for (const id of ["lat","lon","method","fajr","isha","asr","high","duha","mode","notify","minutes"])
+      $(id).addEventListener("change", save);
+    try { $("login").checked = await invoke("get_autostart"); } catch (e) { $("login").disabled = true; }
+    $("login").addEventListener("change", async () => {
+      try { await invoke("set_autostart", { enabled: $("login").checked }); $("status").textContent = ""; }
+      catch (e) { $("login").checked = !$("login").checked; $("status").textContent = String(e); }
+    });
+    $("search").addEventListener("click", search);
+    $("q").addEventListener("keydown", (e) => { if (e.key === "Enter") search(); });
+  })();
+</script>
+</body>
+</html>

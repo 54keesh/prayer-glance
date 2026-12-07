@@ -1,11 +1,10 @@
-mod geocode;
-
 use adw::prelude::*;
 use gtk::glib;
 use prayer_config::{
     autostart, default_config_path, read_file_config, write_file_config, AsrName, DisplayMode,
     FileConfig, HighLatitudeName, MethodName, MAX_NOTIFY_BEFORE_MINUTES,
 };
+use prayer_geocode as geocode;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;

@@ -1,0 +1,30 @@
+[package]
+name = "prayer-desktop"
+description = "Prayer Glance for Windows and macOS: a native tray and a settings window"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/54keesh/prayer-glance"
+
+# Its own workspace and lock file: Tauri's dependency tree is large, and the Linux crates must not
+# need WebKit to build.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-notification = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+prayer-config = { path = "../prayer-config" }
+prayer-engine = { path = "../prayer-engine" }
+prayer-geocode = { path = "../prayer-geocode" }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true

@@ -1,1 +1,3 @@
 /target
+/crates/prayer-desktop/target/
+/crates/prayer-desktop/gen/

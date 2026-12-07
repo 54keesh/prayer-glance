@@ -994,6 +994,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "prayer-geocode"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "prayer-glance"
 version = "0.1.0"
 dependencies = [
@@ -1010,8 +1018,7 @@ dependencies = [
  "gtk4",
  "libadwaita",
  "prayer-config",
- "serde",
- "serde_json",
+ "prayer-geocode",
 ]
 
 [[package]]

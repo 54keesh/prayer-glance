@@ -44,6 +44,15 @@ cargo install cargo-deb
 make deb     # writes target/debian/prayer-glance_<version>-1_amd64.deb
 ```
 
+## Windows and macOS (in progress)
+
+The Windows and macOS app lives in `crates/prayer-desktop` and is built with [Tauri](https://tauri.app). It has a native tray icon and menu, notifications, a settings page, and a **Start at login** switch, and it uses the same `prayer-engine` as the Linux tray. Linux keeps its own lighter tray and GTK window.
+
+- **macOS:** the countdown shows beside the icon in the menu bar, and there is no Dock icon.
+- **Windows:** the tray has no text beside the icon, so the countdown and all of today's times are in the hover tooltip.
+- **Builds:** the `Desktop builds` GitHub Actions workflow produces an installer for each system (run it from the Actions tab, or push to the `cross-platform` branch). The builds are not signed, so Windows SmartScreen and macOS Gatekeeper will warn when you open them.
+- **On Linux** the crate also builds, only for development: `cd crates/prayer-desktop && cargo build`. It needs the WebKitGTK and appindicator development packages, and it is not part of the main workspace, so the Linux builds above never need them.
+
 ## Build and install from source
 
 Needs Rust 1.89 or newer. The optional settings window (`prayer-settings`) also needs the GTK4 and libadwaita development files, for example `sudo apt install libgtk-4-dev libadwaita-1-dev` on Debian and Ubuntu.
